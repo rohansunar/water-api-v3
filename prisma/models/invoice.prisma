@@ -1,0 +1,22 @@
+model Invoice {
+  id              String    @id @default(uuid())
+  sellerId        String
+  customerId      String
+  month           String
+  jarsQuantity    Int       @default(0)
+  jarsTotal       Decimal   @default(0.00) @db.Decimal(10, 2)
+  productsTotal   Decimal   @default(0.00) @db.Decimal(10, 2)
+  previousBalance Decimal   @default(0.00) @db.Decimal(10, 2)
+  adjustments     Decimal   @default(0.00) @db.Decimal(10, 2)
+  adjustmentNote  String?
+  totalAmount     Decimal   @db.Decimal(10, 2)
+  whatsappSentAt  DateTime?
+  paidAt          DateTime?
+  createdAt       DateTime  @default(now())
+
+  seller   Seller   @relation(fields: [sellerId], references: [id])
+  customer Customer @relation(fields: [customerId], references: [id])
+
+  @@unique([customerId, month])
+  @@index([sellerId, month])
+}

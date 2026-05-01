@@ -1,0 +1,17 @@
+enum UserRole {
+  SELLER
+  RIDER
+}
+
+model OtpCode {
+  id         String   @id @default(uuid())
+  phone      String
+  codeHash   String
+  role       UserRole
+  expiresAt  DateTime
+  attempts   Int      @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime @default(now())
+
+  @@index([phone, role])
+}

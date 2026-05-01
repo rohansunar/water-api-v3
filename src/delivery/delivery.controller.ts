@@ -1,0 +1,30 @@
+import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { UserRole } from '@prisma/client';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
+import type { JwtPayload } from '../auth/auth.types';
+import { DeliveryService } from './delivery.service';
+import { BulkDeliveryDto } from './dto/bulk-delivery.dto';
+import { CreateDeliveryDto } from './dto/create-delivery.dto';
+import { ListDeliveryQueryDto } from './dto/list-delivery.dto';
+
+@Controller('seller/deliveries')
+@Roles(UserRole.SELLER)
+export class DeliveryController {
+  constructor(private readonly deliveries: DeliveryService) {}
+
+  @Get()
+  list(@CurrentUser() user: JwtPayload, @Query() q: ListDeliveryQueryDto) {
+    return this.deliveries.list(user.sub, q);
+  }
+
+  @Post()
+  record(@CurrentUser() user: JwtPayload, @Body() dto: CreateDeliveryDto) {
+    return this.deliveries.record(user.sub, dto);
+  }
+
+  @Post('bulk')
+  recordBulk(@CurrentUser() user: JwtPayload, @Body() dto: BulkDeliveryDto) {
+    return this.deliveries.recordBulk(user.sub, dto);
+  }
+}

@@ -1,0 +1,32 @@
+model Seller {
+  id            String       @id @default(uuid())
+  phone         String       @unique
+  email         String?      @unique
+
+  businessName  String?
+  ownerName     String?
+  gstNumber     String?
+  tradeLicense  String?
+  fssaiNumber   String?
+
+  address       String?
+  state         String?
+  pincode       String?
+  country       String?
+
+  planType      String       @default("TRIAL")
+  expiryDate    DateTime?
+
+  isActive      Boolean      @default(true)
+  lastLogin     DateTime?
+  createdAt     DateTime     @default(now())
+
+  customers           Customer[]
+  riders              Rider[]
+  products            Product[]
+  deliveries          Delivery[]
+  productSales        ProductSale[]
+  cashCollections     CashCollection[]
+  invoices            Invoice[]
+  verifiedCollections CashCollection[] @relation("VerifiedBySeller")
+}

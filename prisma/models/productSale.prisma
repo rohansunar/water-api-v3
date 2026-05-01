@@ -1,0 +1,27 @@
+enum PaymentType {
+  CASH
+  BILL
+}
+
+model ProductSale {
+  id          String      @id @default(uuid())
+  sellerId    String
+  customerId  String
+  riderId     String?
+  productId   String
+  date        DateTime    @db.Date
+  quantity    Int
+  unitPrice   Decimal     @db.Decimal(10, 2)
+  totalAmount Decimal     @db.Decimal(10, 2)
+  paymentType PaymentType
+  createdAt   DateTime    @default(now())
+
+  seller   Seller   @relation(fields: [sellerId], references: [id])
+  customer Customer @relation(fields: [customerId], references: [id])
+  rider    Rider?   @relation(fields: [riderId], references: [id])
+  product  Product  @relation(fields: [productId], references: [id])
+
+  @@index([sellerId, date])
+  @@index([customerId, date])
+  @@index([riderId, date, paymentType])
+}

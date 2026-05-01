@@ -1,0 +1,20 @@
+model Delivery {
+  id            String   @id @default(uuid())
+  sellerId      String
+  customerId    String
+  riderId       String?
+  date          DateTime @db.Date
+  quantity      Int
+  emptyReturned Int      @default(0)
+  isSkipped     Boolean  @default(false)
+  unitPrice     Decimal  @db.Decimal(10, 2)
+  createdAt     DateTime @default(now())
+
+  seller   Seller   @relation(fields: [sellerId], references: [id])
+  customer Customer @relation(fields: [customerId], references: [id])
+  rider    Rider?   @relation(fields: [riderId], references: [id])
+
+  @@unique([customerId, date])
+  @@index([sellerId, date])
+  @@index([riderId, date])
+}

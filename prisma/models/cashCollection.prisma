@@ -1,0 +1,19 @@
+model CashCollection {
+  id               String    @id @default(uuid())
+  sellerId         String
+  riderId          String
+  date             DateTime  @db.Date
+  expectedAmount   Decimal   @db.Decimal(10, 2)
+  collectedAmount  Decimal   @db.Decimal(10, 2)
+  variance         Decimal   @db.Decimal(10, 2)
+  verifiedBySellerId String?
+  verifiedAt       DateTime?
+  createdAt        DateTime  @default(now())
+
+  seller     Seller   @relation(fields: [sellerId], references: [id])
+  rider      Rider    @relation(fields: [riderId], references: [id])
+  verifiedBy Seller?  @relation("VerifiedBySeller", fields: [verifiedBySellerId], references: [id])
+
+  @@unique([riderId, date])
+  @@index([sellerId, date])
+}

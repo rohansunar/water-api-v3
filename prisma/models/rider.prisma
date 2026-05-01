@@ -1,0 +1,15 @@
+model Rider {
+  id            String       @id @default(uuid())
+  sellerId      String
+  name          String
+  phone         String       @unique
+  isActive      Boolean      @default(true)
+  lastLogin     DateTime?
+  createdAt     DateTime     @default(now())
+
+  seller           Seller           @relation(fields: [sellerId], references: [id])
+  customers        Customer[]
+  deliveries       Delivery[]
+  productSales     ProductSale[]
+  cashCollections  CashCollection[]
+}
