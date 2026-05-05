@@ -2,7 +2,11 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
   Post,
   UploadedFile,
   UseInterceptors,
@@ -14,6 +18,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import type { JwtPayload } from '../auth/auth.types';
 import { CustomerService } from './customer.service';
 import { CreateCustomerDto } from './dto/create-customer.dto';
+import { UpdateCustomerDto } from './dto/update-customer.dto';
 
 const MAX_CSV_BYTES = 5 * 1024 * 1024;
 
@@ -27,9 +32,28 @@ export class CustomerController {
     return this.customers.list(user.sub);
   }
 
+  @Get(':id')
+  getOne(@CurrentUser() user: JwtPayload, @Param('id', ParseUUIDPipe) id: string) {
+    return this.customers.getOne(user.sub, id);
+  }
+
   @Post()
   create(@CurrentUser() user: JwtPayload, @Body() dto: CreateCustomerDto) {
     return this.customers.create(user.sub, dto);
+  }
+
+  @Patch(':id')
+  update(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCustomerDto,
+  ) {
+    return this.customers.update(user.sub, id, dto);
+  }
+
+  @Delete(':id')
+  softDelete(@CurrentUser() user: JwtPayload, @Param('id', ParseUUIDPipe) id: string) {
+    return this.customers.softDelete(user.sub, id);
   }
 
   @Post('bulk')

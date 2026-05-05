@@ -2,7 +2,6 @@ import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsInt,
-  IsISO8601,
   IsNumber,
   IsOptional,
   IsUUID,
@@ -18,14 +17,12 @@ export class CreateDeliveryDto {
   @IsUUID()
   riderId?: string;
 
-  @IsISO8601({ strict: true })
-  date!: string;
-
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(0)
   @Max(100)
-  quantity!: number;
+  quantity?: number;
 
   @IsOptional()
   @Type(() => Number)

@@ -24,13 +24,12 @@ export class ProductSaleService {
     const unitPrice = new Prisma.Decimal(dto.unitPrice ?? product.price);
     const totalAmount = unitPrice.mul(dto.quantity);
 
-    return this.prisma.productSale.create({
+    return this.prisma.sale.create({
       data: {
         sellerId,
         customerId: customer.id,
         ...(rider ? { riderId: rider.id } : {}),
         productId: product.id,
-        date: parseDate(dto.date),
         quantity: dto.quantity,
         paymentType: dto.paymentType,
         unitPrice,
@@ -40,18 +39,19 @@ export class ProductSaleService {
   }
 
   list(sellerId: string, q: ListProductSaleQueryDto) {
-    const where: Prisma.ProductSaleWhereInput = { sellerId };
+    const where: Prisma.SaleWhereInput = { sellerId };
     if (q.customerId) where.customerId = q.customerId;
     if (q.riderId) where.riderId = q.riderId;
     if (q.paymentType) where.paymentType = q.paymentType;
     if (q.date) {
-      where.date = parseDate(q.date);
+      const { dayStart, dayEndExclusive } = dayRange(q.date);
+      where.date = { gte: dayStart, lt: dayEndExclusive };
     } else if (q.from || q.to) {
       where.date = {};
-      if (q.from) where.date.gte = parseDate(q.from);
-      if (q.to) where.date.lte = parseDate(q.to);
+      if (q.from) where.date.gte = dayRange(q.from).dayStart;
+      if (q.to) where.date.lt = dayRange(q.to).dayEndExclusive;
     }
-    return this.prisma.productSale.findMany({
+    return this.prisma.sale.findMany({
       where,
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
       take: 500,
@@ -60,8 +60,10 @@ export class ProductSaleService {
   }
 }
 
-function parseDate(value: string): Date {
+function dayRange(value: string): { dayStart: Date; dayEndExclusive: Date } {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) throw new BadRequestException(`Invalid date: ${value}`);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const dayStart = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const dayEndExclusive = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+  return { dayStart, dayEndExclusive };
 }

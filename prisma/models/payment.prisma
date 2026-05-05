@@ -1,0 +1,17 @@
+model Payment {
+  id          String   @id @default(uuid())
+  sellerId    String
+  customerId  String
+  invoiceId   String?
+  amount      Decimal  @db.Decimal(10, 2)
+  paymentDate DateTime @db.Date
+  note        String?
+  createdAt   DateTime @default(now())
+
+  seller   Seller   @relation(fields: [sellerId], references: [id])
+  customer Customer @relation(fields: [customerId], references: [id])
+  invoice  Invoice? @relation(fields: [invoiceId], references: [id])
+
+  @@index([sellerId, paymentDate])
+  @@index([customerId, paymentDate])
+}

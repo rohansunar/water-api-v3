@@ -1,12 +1,13 @@
 import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
-import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Roles } from '../auth/decorators/roles.decorator';
-import type { JwtPayload } from '../auth/auth.types';
-import { DeliveryService } from './delivery.service';
-import { BulkDeliveryDto } from './dto/bulk-delivery.dto';
-import { CreateDeliveryDto } from './dto/create-delivery.dto';
-import { ListDeliveryQueryDto } from './dto/list-delivery.dto';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import type { JwtPayload } from '../../auth/auth.types';
+import { DeliveryService } from '../services/delivery.service';
+import { BulkDeliveryDto } from '../dto/bulk-delivery.dto';
+import { CreateDeliveryDto } from '../dto/create-delivery.dto';
+import { FinishDayDto } from '../dto/finish-day.dto';
+import { ListDeliveryQueryDto } from '../dto/list-delivery.dto';
 
 @Controller('seller/deliveries')
 @Roles(UserRole.SELLER)
@@ -26,5 +27,10 @@ export class DeliveryController {
   @Post('bulk')
   recordBulk(@CurrentUser() user: JwtPayload, @Body() dto: BulkDeliveryDto) {
     return this.deliveries.recordBulk(user.sub, dto);
+  }
+
+  @Post('finish-day')
+  finishDay(@CurrentUser() user: JwtPayload, @Body() dto: FinishDayDto) {
+    return this.deliveries.finishDay(user.sub, dto);
   }
 }

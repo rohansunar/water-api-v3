@@ -1,6 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { AppService } from './app.service';
-import { IsPublic } from './auth/decorators/public.decorator';
+import { IsPublic } from '../auth/decorators/public.decorator';
 
 @Controller()
 export class AppController {

@@ -3,7 +3,7 @@ model Delivery {
   sellerId      String
   customerId    String
   riderId       String?
-  date          DateTime @db.Date
+  date          DateTime @default(now())
   quantity      Int
   emptyReturned Int      @default(0)
   isSkipped     Boolean  @default(false)
@@ -14,7 +14,7 @@ model Delivery {
   customer Customer @relation(fields: [customerId], references: [id])
   rider    Rider?   @relation(fields: [riderId], references: [id])
 
-  @@unique([customerId, date])
+  @@index([customerId, date])
   @@index([sellerId, date])
   @@index([riderId, date])
 }

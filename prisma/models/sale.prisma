@@ -3,13 +3,13 @@ enum PaymentType {
   BILL
 }
 
-model ProductSale {
+model Sale {
   id          String      @id @default(uuid())
   sellerId    String
   customerId  String
   riderId     String?
   productId   String
-  date        DateTime    @db.Date
+  date        DateTime    @default(now())
   quantity    Int
   unitPrice   Decimal     @db.Decimal(10, 2)
   totalAmount Decimal     @db.Decimal(10, 2)
@@ -21,6 +21,7 @@ model ProductSale {
   rider    Rider?   @relation(fields: [riderId], references: [id])
   product  Product  @relation(fields: [productId], references: [id])
 
+  @@map("ProductSale")
   @@index([sellerId, date])
   @@index([customerId, date])
   @@index([riderId, date, paymentType])

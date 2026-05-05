@@ -10,6 +10,6 @@ model Rider {
   seller           Seller           @relation(fields: [sellerId], references: [id])
   customers        Customer[]
   deliveries       Delivery[]
-  productSales     ProductSale[]
+  sales            Sale[]
   cashCollections  CashCollection[]
 }

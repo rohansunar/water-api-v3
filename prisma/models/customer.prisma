@@ -19,8 +19,9 @@ model Customer {
   seller        Seller        @relation(fields: [sellerId], references: [id])
   rider         Rider?        @relation(fields: [riderId], references: [id])
   deliveries    Delivery[]
-  productSales  ProductSale[]
+  sales         Sale[]
   invoices      Invoice[]
+  payments      Payment[]
 
   @@index([sellerId, deliveryDay, routeOrder])
   @@index([riderId])

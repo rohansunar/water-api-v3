@@ -1,8 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { parse } from 'csv-parse/sync';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCustomerDto } from './dto/create-customer.dto';
+import { UpdateCustomerDto } from './dto/update-customer.dto';
 
 const CSV_COLUMNS = [
   'name',
@@ -39,6 +40,28 @@ export class CustomerService {
       where: { sellerId, isActive: true },
       orderBy: [{ deliveryDay: 'asc' }, { routeOrder: 'asc' }, { name: 'asc' }],
     });
+  }
+
+  async getOne(sellerId: string, id: string) {
+    const customer = await this.prisma.customer.findFirst({ where: { id, sellerId } });
+    if (!customer) throw new NotFoundException('Customer not found');
+    return customer;
+  }
+
+  async update(sellerId: string, id: string, dto: UpdateCustomerDto) {
+    await this.assertOwned(sellerId, id);
+    if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
+    return this.prisma.customer.update({ where: { id }, data: dto });
+  }
+
+  async softDelete(sellerId: string, id: string) {
+    await this.assertOwned(sellerId, id);
+    return this.prisma.customer.update({ where: { id }, data: { isActive: false } });
+  }
+
+  private async assertOwned(sellerId: string, id: string) {
+    const customer = await this.prisma.customer.findFirst({ where: { id, sellerId } });
+    if (!customer) throw new NotFoundException('Customer not found');
   }
 
   async bulkUploadCsv(sellerId: string, buffer: Buffer) {

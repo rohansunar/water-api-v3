@@ -7,7 +7,7 @@ model Product {
   createdAt DateTime @default(now())
 
   seller Seller        @relation(fields: [sellerId], references: [id])
-  sales  ProductSale[]
+  sales  Sale[]
 
   @@index([sellerId, isActive])
 }
