@@ -5,7 +5,6 @@ import {
   IsArray,
   IsBoolean,
   IsInt,
-  IsISO8601,
   IsNumber,
   IsOptional,
   IsUUID,
@@ -18,11 +17,12 @@ export class BulkDeliveryItemDto {
   @IsUUID()
   customerId!: string;
 
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(0)
   @Max(100)
-  quantity!: number;
+  quantity?: number;
 
   @IsOptional()
   @Type(() => Number)
@@ -46,9 +46,6 @@ export class BulkDeliveryDto {
   @IsOptional()
   @IsUUID()
   riderId?: string;
-
-  @IsISO8601({ strict: true })
-  date!: string;
 
   @IsArray()
   @ArrayMinSize(1)

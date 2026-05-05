@@ -18,6 +18,11 @@ export class CreateCustomerDto {
   @MaxLength(80)
   name!: string;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  nameLocal?: string;
+
   @Matches(/^\+?[1-9]\d{7,14}$/, { message: 'phone must be E.164 format' })
   phone!: string;
 
@@ -56,7 +61,7 @@ export class CreateCustomerDto {
   @IsOptional()
   @IsString()
   @MaxLength(20)
-  deliveryDay?: string;
+  deliveryDayAndArea?: string;
 
   @IsOptional()
   @Type(() => Number)

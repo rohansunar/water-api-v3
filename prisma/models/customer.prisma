@@ -3,13 +3,14 @@ model Customer {
   sellerId        String
   riderId         String?
   name            String
+  nameLocal       String?
   phone           String
   address         String?
   lat             Decimal?    @db.Decimal(10, 8)
   lng             Decimal?    @db.Decimal(11, 8)
   defaultQuantity Int         @default(2)
   pricePerJar     Decimal     @default(30.00) @db.Decimal(10, 2)
-  deliveryDay     String?
+  deliveryDayAndArea String?  @map("deliveryDay")
   routeOrder      Int?
   jarBalance      Int         @default(0)
   balance         Decimal     @default(0.00) @db.Decimal(10, 2)
@@ -23,6 +24,6 @@ model Customer {
   invoices      Invoice[]
   payments      Payment[]
 
-  @@index([sellerId, deliveryDay, routeOrder])
+  @@index([sellerId, deliveryDayAndArea, routeOrder])
   @@index([riderId])
 }

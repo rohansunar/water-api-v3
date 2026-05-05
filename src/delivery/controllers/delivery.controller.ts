@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
@@ -8,6 +8,7 @@ import { BulkDeliveryDto } from '../dto/bulk-delivery.dto';
 import { CreateDeliveryDto } from '../dto/create-delivery.dto';
 import { FinishDayDto } from '../dto/finish-day.dto';
 import { ListDeliveryQueryDto } from '../dto/list-delivery.dto';
+import { UpdateDeliveryDto } from '../dto/update-delivery.dto';
 
 @Controller('seller/deliveries')
 @Roles(UserRole.SELLER)
@@ -32,5 +33,14 @@ export class DeliveryController {
   @Post('finish-day')
   finishDay(@CurrentUser() user: JwtPayload, @Body() dto: FinishDayDto) {
     return this.deliveries.finishDay(user.sub, dto);
+  }
+
+  @Patch(':id')
+  update(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateDeliveryDto,
+  ) {
+    return this.deliveries.update(user.sub, id, dto);
   }
 }

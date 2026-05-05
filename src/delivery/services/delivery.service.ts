@@ -1,26 +1,33 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Customer, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { dayRange, todayRange } from '../../utils/date-range.util';
 import { BulkDeliveryDto } from '../dto/bulk-delivery.dto';
 import { CreateDeliveryDto } from '../dto/create-delivery.dto';
 import { FinishDayDto } from '../dto/finish-day.dto';
 import { ListDeliveryQueryDto } from '../dto/list-delivery.dto';
+import { UpdateDeliveryDto } from '../dto/update-delivery.dto';
+
+type DeliveryRow = Pick<
+  Prisma.DeliveryGetPayload<true>,
+  'quantity' | 'emptyReturned' | 'isSkipped'
+>;
 
 @Injectable()
 export class DeliveryService {
   constructor(private readonly prisma: PrismaService) {}
 
   async record(sellerId: string, dto: CreateDeliveryDto) {
-    const customer = await this.prisma.customer.findFirst({ where: { id: dto.customerId, sellerId } });
+    const customer = await this.prisma.customer.findFirst({
+      where: { id: dto.customerId, sellerId },
+    });
     if (!customer) throw new NotFoundException('Customer not found');
 
-    if (dto.riderId) {
-      const rider = await this.prisma.rider.findFirst({ where: { id: dto.riderId, sellerId } });
-      if (!rider) throw new NotFoundException('Rider not found');
-    }
+    if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
 
-    const unitPrice = new Prisma.Decimal(customer.pricePerJar);
-    const quantity = dto.quantity ?? customer.defaultQuantity;
+    const unitPrice = new Prisma.Decimal(dto.unitPrice ?? customer.pricePerJar);
+    const isSkipped = dto.isSkipped ?? false;
+    const quantity = isSkipped ? 0 : (dto.quantity ?? customer.defaultQuantity);
     const emptyReturned = dto.emptyReturned ?? quantity;
 
     return this.prisma.delivery.create({
@@ -30,21 +37,15 @@ export class DeliveryService {
         ...(dto.riderId ? { riderId: dto.riderId } : {}),
         quantity,
         emptyReturned,
-        isSkipped: dto.isSkipped ?? false,
+        isSkipped,
         unitPrice,
       },
     });
   }
 
   async recordBulk(sellerId: string, dto: BulkDeliveryDto) {
-    let riderId: string | undefined;
-    if (dto.riderId) {
-      const rider = await this.prisma.rider.findFirst({ where: { id: dto.riderId, sellerId } });
-      if (!rider) throw new NotFoundException('Rider not found');
-      riderId = rider.id;
-    }
+    if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
 
-    const date = parseTimestamp(dto.date);
     const customerIds = [...new Set(dto.items.map((i) => i.customerId))];
     const customers = await this.prisma.customer.findMany({
       where: { sellerId, id: { in: customerIds } },
@@ -58,68 +59,89 @@ export class DeliveryService {
     const data = dto.items.map((item) => {
       const customer = byId.get(item.customerId)!;
       const unitPrice = new Prisma.Decimal(item.unitPrice ?? customer.pricePerJar);
+      const isSkipped = item.isSkipped ?? false;
+      const quantity = isSkipped ? 0 : (item.quantity ?? customer.defaultQuantity);
       return {
         sellerId,
         customerId: customer.id,
-        ...(riderId ? { riderId } : {}),
-        date,
-        quantity: item.quantity,
-        emptyReturned: item.emptyReturned ?? 0,
-        isSkipped: item.isSkipped ?? false,
+        ...(dto.riderId ? { riderId: dto.riderId } : {}),
+        quantity,
+        emptyReturned: item.emptyReturned ?? quantity,
+        isSkipped,
         unitPrice,
       };
     });
 
     const result = await this.prisma.delivery.createMany({ data });
-    return { date: dto.date, riderId, count: result.count };
+    return { riderId: dto.riderId, count: result.count };
   }
 
   async finishDay(sellerId: string, dto: FinishDayDto) {
-    if (dto.riderId) {
-      const rider = await this.prisma.rider.findFirst({ where: { id: dto.riderId, sellerId } });
-      if (!rider) throw new NotFoundException('Rider not found');
-    }
-    const { dayStart, dayEndExclusive } = dayRange(dto.date);
+    if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
+    const { dayStart, dayEndExclusive } = todayRange();
+    const today = dayStart.toISOString().slice(0, 10);
+    const areaFilter = dto.deliveryDayAndArea
+      ? { deliveryDayAndArea: dto.deliveryDayAndArea }
+      : {};
 
-    const missing = await this.prisma.customer.findMany({
-      where: {
-        sellerId,
-        isActive: true,
-        deliveries: { none: { date: { gte: dayStart, lt: dayEndExclusive } } },
-      },
-    });
-
-    console.log("Missing", missing)
-
-    if (missing.length > 0) {
-      await this.prisma.delivery.createMany({
-        data: missing.map((c) => ({
+    return this.prisma.$transaction(async (tx) => {
+      const pending = await tx.customer.findMany({
+        where: {
           sellerId,
-          customerId: c.id,
-          ...(dto.riderId ? { riderId: dto.riderId } : {}),
-          date: dayStart,
-          quantity: c.defaultQuantity,
-          emptyReturned: c.defaultQuantity,
-          unitPrice: c.pricePerJar,
-        })),
+          isActive: true,
+          ...areaFilter,
+          deliveries: { none: { date: { gte: dayStart, lt: dayEndExclusive } } },
+        },
       });
+
+      if (pending.length > 0) {
+        await tx.delivery.createMany({
+          data: pending.map((c) =>
+            this.buildDefaultRow(sellerId, c, dto.riderId),
+          ),
+        });
+      }
+
+      const deliveries = await tx.delivery.findMany({
+        where: {
+          sellerId,
+          date: { gte: dayStart, lt: dayEndExclusive },
+          ...(dto.deliveryDayAndArea ? { customer: areaFilter } : {}),
+        },
+        select: { quantity: true, emptyReturned: true, isSkipped: true },
+      });
+
+      return this.summarize(
+        today,
+        pending.length,
+        deliveries,
+        dto.deliveryDayAndArea,
+      );
+    });
+  }
+
+  async update(sellerId: string, id: string, dto: UpdateDeliveryDto) {
+    const existing = await this.prisma.delivery.findFirst({
+      where: { id, sellerId },
+    });
+    if (!existing) throw new NotFoundException('Delivery not found');
+
+    const data: Prisma.DeliveryUpdateInput = {};
+    const isSkipped = dto.isSkipped ?? existing.isSkipped;
+
+    if (dto.isSkipped !== undefined) data.isSkipped = dto.isSkipped;
+
+    if (isSkipped) {
+      data.quantity = 0;
+    } else if (dto.quantity !== undefined) {
+      data.quantity = dto.quantity;
     }
 
-    const deliveries = await this.prisma.delivery.findMany({
-      where: { sellerId, date: { gte: dayStart, lt: dayEndExclusive } },
-    });
-    const totalDelivered = deliveries.reduce((s, d) => s + d.quantity, 0);
-    const totalEmpty = deliveries.reduce((s, d) => s + d.emptyReturned, 0);
-    const skipped = deliveries.filter((d) => d.isSkipped).length;
+    if (dto.emptyReturned !== undefined) {
+      data.emptyReturned = dto.emptyReturned;
+    }
 
-    return {
-      date: dto.date,
-      defaultsAdded: missing.length,
-      totalCustomers: deliveries.length,
-      skippedCustomers: skipped,
-      totalJarsDelivered: totalDelivered,
-      emptyJarsCollected: totalEmpty,
-    };
+    return this.prisma.delivery.update({ where: { id }, data });
   }
 
   list(sellerId: string, q: ListDeliveryQueryDto) {
@@ -140,17 +162,47 @@ export class DeliveryService {
       take: 500,
     });
   }
-}
 
-function parseTimestamp(value: string): Date {
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) throw new BadRequestException(`Invalid date: ${value}`);
-  return d;
-}
+  private buildDefaultRow(
+    sellerId: string,
+    customer: Customer,
+    riderId?: string,
+  ): Prisma.DeliveryCreateManyInput {
+    return {
+      sellerId,
+      customerId: customer.id,
+      ...(riderId ? { riderId } : {}),
+      quantity: customer.defaultQuantity,
+      emptyReturned: customer.defaultQuantity,
+      isSkipped: false,
+      unitPrice: customer.pricePerJar,
+    };
+  }
 
-function dayRange(value: string): { dayStart: Date; dayEndExclusive: Date } {
-  const d = parseTimestamp(value);
-  const dayStart = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-  const dayEndExclusive = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-  return { dayStart, dayEndExclusive };
+  private summarize(
+    date: string,
+    defaultsAdded: number,
+    deliveries: DeliveryRow[],
+    deliveryDayAndArea?: string,
+  ) {
+    const totalJarsDelivered = deliveries.reduce((s, d) => s + d.quantity, 0);
+    const emptyJarsCollected = deliveries.reduce((s, d) => s + d.emptyReturned, 0);
+    const skippedCustomers = deliveries.filter((d) => d.isSkipped).length;
+    return {
+      date,
+      ...(deliveryDayAndArea ? { deliveryDayAndArea } : {}),
+      defaultsAdded,
+      totalCustomers: deliveries.length,
+      skippedCustomers,
+      totalJarsDelivered,
+      emptyJarsCollected,
+    };
+  }
+
+  private async assertRiderInSeller(sellerId: string, riderId: string) {
+    const rider = await this.prisma.rider.findFirst({
+      where: { id: riderId, sellerId },
+    });
+    if (!rider) throw new NotFoundException('Rider not found');
+  }
 }

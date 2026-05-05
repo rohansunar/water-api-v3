@@ -7,13 +7,14 @@ import { UpdateCustomerDto } from './dto/update-customer.dto';
 
 const CSV_COLUMNS = [
   'name',
+  'nameLocal',
   'phone',
   'address',
   'lat',
   'lng',
   'defaultQuantity',
   'pricePerJar',
-  'deliveryDay',
+  'deliveryDayAndArea',
   'routeOrder',
 ] as const;
 
@@ -38,7 +39,7 @@ export class CustomerService {
   async list(sellerId: string) {
     return this.prisma.customer.findMany({
       where: { sellerId, isActive: true },
-      orderBy: [{ deliveryDay: 'asc' }, { routeOrder: 'asc' }, { name: 'asc' }],
+      orderBy: [{ deliveryDayAndArea: 'asc' }, { routeOrder: 'asc' }, { name: 'asc' }],
     });
   }
 
@@ -125,6 +126,9 @@ export class CustomerService {
 
     const data: Omit<Prisma.CustomerCreateManyInput, 'sellerId'> = { name, phone };
 
+    const nameLocal = raw.nameLocal?.trim();
+    if (nameLocal) data.nameLocal = nameLocal;
+
     const address = raw.address?.trim();
     if (address) data.address = address;
 
@@ -152,8 +156,8 @@ export class CustomerService {
       data.pricePerJar = new Prisma.Decimal(pricePerJar);
     }
 
-    const deliveryDay = raw.deliveryDay?.trim();
-    if (deliveryDay) data.deliveryDay = deliveryDay;
+    const deliveryDayAndArea = raw.deliveryDayAndArea?.trim();
+    if (deliveryDayAndArea) data.deliveryDayAndArea = deliveryDayAndArea;
 
     const routeOrder = this.toInt(raw.routeOrder);
     if (routeOrder !== undefined) {

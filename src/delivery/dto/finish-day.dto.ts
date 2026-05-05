@@ -1,10 +1,12 @@
-import { IsISO8601, IsOptional, IsUUID } from 'class-validator';
+import { IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 
 export class FinishDayDto {
-  @IsISO8601({ strict: true })
-  date!: string;
-
   @IsOptional()
   @IsUUID()
   riderId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  deliveryDayAndArea?: string;
 }
