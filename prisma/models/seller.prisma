@@ -31,4 +31,5 @@ model Seller {
   payments             Payment[]
   deliveryDaysAndAreas DeliveryDayAndArea[]
   verifiedCollections  CashCollection[] @relation("VerifiedBySeller")
+  auditLogs            AuditLog[]
 }

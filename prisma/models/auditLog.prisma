@@ -1,0 +1,34 @@
+enum AuditEntityType {
+  DELIVERY
+  SALE
+}
+
+enum AuditAction {
+  CREATED
+  UPDATED
+  DELETED
+}
+
+enum AuditActorRole {
+  SELLER
+  ADMIN
+}
+
+model AuditLog {
+  id         String          @id @default(uuid())
+  sellerId   String
+  entityType AuditEntityType
+  entityId   String
+  action     AuditAction
+  actorRole  AuditActorRole
+  actorId    String
+  snapshot   Json?
+  changes    Json?
+  createdAt  DateTime        @default(now())
+
+  seller Seller @relation(fields: [sellerId], references: [id])
+
+  @@index([sellerId, createdAt])
+  @@index([sellerId, entityType, createdAt])
+  @@index([entityType, entityId])
+}

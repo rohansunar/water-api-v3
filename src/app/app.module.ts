@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AppController } from './controllers/app.controller';
 import { AppService } from './services/app.service';
 import { AdminModule } from '../admin/admin.module';
+import { AuditLogModule } from '../audit-log/audit-log.module';
 import { AuthModule } from '../auth/auth.module';
 import { CustomerModule } from '../customer/customer.module';
 import { DashboardModule } from '../dashboard/dashboard.module';
@@ -10,6 +11,7 @@ import { DeliveryDayAndAreaModule } from '../delivery-day-and-area/delivery-day-
 import { InvoiceModule } from '../invoice/invoice.module';
 import { OtpModule } from '../otp/otp.module';
 import { PaymentModule } from '../payment/payment.module';
+import { PlatformFeeModule } from '../platform-fee/platform-fee.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { ProductModule } from '../product/product.module';
 import { ProductSaleModule } from '../product-sale/product-sale.module';
@@ -30,6 +32,8 @@ import { SellerModule } from '../seller/seller.module';
     DashboardModule,
     InvoiceModule,
     PaymentModule,
+    PlatformFeeModule,
+    AuditLogModule,
   ],
   controllers: [AppController],
   providers: [AppService],

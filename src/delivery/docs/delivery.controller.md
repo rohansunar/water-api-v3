@@ -11,6 +11,16 @@ Role required: `SELLER`
 - `emptyReturned` defaults to `quantity` when not supplied.
 - "Finish day" closes out a delivery day: any active customers in the chosen day-and-area without a delivery today get a default delivery row (using each customer's `defaultQuantity` and `pricePerJar`), then a daily summary is returned.
 - Riders are optional but, if provided, must belong to the seller.
+- Sellers can adjust a wrongly recorded delivery via `PATCH /:id` (quantity / emptyReturned / isSkipped / unitPrice) or remove it via `DELETE /:id`.
+- Sellers can review their delivery activity by week/month or any custom range using the `period` filter on the list and summary endpoints.
+
+## Date filter shapes
+
+All read endpoints (`GET /` and `GET /summary`) accept the same date-filter family. Resolution order (first match wins):
+1. `period=week|month` — uses the week/month containing `periodOf` (defaults to today).
+2. `date=YYYY-MM-DD` — single day.
+3. `from`/`to` — custom inclusive range (either side optional).
+4. No filter — all rows (capped by `take`).
 
 ## Endpoints
 
@@ -19,9 +29,14 @@ List deliveries (filterable). Capped at 500 rows.
 
 **Request**
 ```http
-GET /seller/deliveries?date=2026-05-07&customerId=...&riderId=...&from=2026-05-01&to=2026-05-07
+GET /seller/deliveries?period=week&periodOf=2026-05-07&customerId=...&riderId=...
 Authorization: Bearer <SELLER_JWT>
 ```
+
+Other examples:
+- `GET /seller/deliveries?period=month` — current month
+- `GET /seller/deliveries?from=2026-05-01&to=2026-05-07` — custom range
+- `GET /seller/deliveries?date=2026-05-07` — single day
 
 **Response 200**
 ```json
@@ -39,6 +54,31 @@ Authorization: Bearer <SELLER_JWT>
     "createdAt": "2026-05-07T08:01:00.000Z"
   }
 ]
+```
+
+---
+
+### GET `/seller/deliveries/summary`
+Aggregated totals over the same filter family. Use this for weekly / monthly / custom-range reports.
+
+**Request**
+```http
+GET /seller/deliveries/summary?period=month&periodOf=2026-05-07
+Authorization: Bearer <SELLER_JWT>
+```
+
+Optional filters: `customerId`, `riderId`, `deliveryDayAndAreaId`.
+
+**Response 200**
+```json
+{
+  "range": { "type": "month", "from": "2026-05-01", "to": "2026-05-31" },
+  "totalRecords": 248,
+  "skippedRecords": 9,
+  "totalJarsDelivered": 482,
+  "emptyJarsCollected": 461,
+  "jarsRevenue": "14460.00"
+}
 ```
 
 ---
@@ -124,7 +164,7 @@ Content-Type: application/json
 ---
 
 ### PATCH `/seller/deliveries/:id`
-Update an existing delivery (quantity / emptyReturned / isSkipped).
+Adjust a wrongly recorded delivery. Any combination of `quantity`, `emptyReturned`, `isSkipped`, `unitPrice` may be supplied. If `isSkipped` is set to `true`, `quantity` is forced to `0` regardless of the value passed.
 
 **Request**
 ```http
@@ -132,10 +172,29 @@ PATCH /seller/deliveries/9c1a...
 Authorization: Bearer <SELLER_JWT>
 Content-Type: application/json
 
-{ "quantity": 4, "emptyReturned": 4, "isSkipped": false }
+{ "quantity": 4, "emptyReturned": 4, "isSkipped": false, "unitPrice": 32.00 }
 ```
 
 **Response 200** — updated `Delivery` row.
+
+**Errors**
+- `404 Not Found` — delivery not owned by this seller.
+
+---
+
+### DELETE `/seller/deliveries/:id`
+Hard-delete a wrongly recorded delivery. Use when the row should never have existed (e.g. wrong customer chosen). For value-only mistakes, prefer `PATCH /:id`.
+
+**Request**
+```http
+DELETE /seller/deliveries/9c1a...
+Authorization: Bearer <SELLER_JWT>
+```
+
+**Response 200**
+```json
+{ "id": "9c1a...", "deleted": true }
+```
 
 **Errors**
 - `404 Not Found` — delivery not owned by this seller.
