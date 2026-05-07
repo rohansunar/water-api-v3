@@ -15,6 +15,9 @@ async function main() {
 
   await prisma.$connect();
 
+  const desiredPlatformFeePct = new Prisma.Decimal(5);
+  const desiredWhatsappMonthlyFee = new Prisma.Decimal(1500);
+
   const adminUsername = process.env.SEED_ADMIN_USERNAME ?? 'admin';
   const adminPassword = process.env.SEED_ADMIN_PASSWORD ?? 'admin@12345';
   const admin = await prisma.admin.upsert({
@@ -51,17 +54,25 @@ async function main() {
     { name: 'Water Tap', price: '30.00' },
   ] as const;
 
-  await prisma.product.deleteMany({
-    where: { sellerId: seller.id, name: { in: products.map((p) => p.name) } },
-  });
-  await prisma.product.createMany({
-    data: products.map((p) => ({
-      sellerId: seller.id,
-      name: p.name,
-      price: new Prisma.Decimal(p.price),
-      isActive: true,
-    })),
-  });
+  for (const product of products) {
+    const updated = await prisma.product.updateMany({
+      where: { sellerId: seller.id, name: product.name },
+      data: {
+        price: new Prisma.Decimal(product.price),
+        isActive: true,
+      },
+    });
+    if (updated.count === 0) {
+      await prisma.product.create({
+        data: {
+          sellerId: seller.id,
+          name: product.name,
+          price: new Prisma.Decimal(product.price),
+          isActive: true,
+        },
+      });
+    }
+  }
 
   const customers = [
     {
@@ -70,7 +81,7 @@ async function main() {
       address: '12 MG Road, Bengaluru',
       defaultQuantity: 2,
       pricePerJar: '30.00',
-      deliveryDay: 'MON',
+      deliveryDayAndAreaName: 'MON',
       jarBalance: 0,
       balance: '0.00',
     },
@@ -80,7 +91,7 @@ async function main() {
       address: '22 Ring Road, Ahmedabad',
       defaultQuantity: 2,
       pricePerJar: '30.00',
-      deliveryDay: 'TUE',
+      deliveryDayAndAreaName: 'TUE',
       jarBalance: 0,
       balance: '0.00',
     },
@@ -90,7 +101,7 @@ async function main() {
       address: '5 Civil Lines, Jaipur',
       defaultQuantity: 3,
       pricePerJar: '30.00',
-      deliveryDay: 'WED',
+      deliveryDayAndAreaName: 'WED',
       jarBalance: 0,
       balance: '0.00',
     },
@@ -100,7 +111,7 @@ async function main() {
       address: '7 Anna Nagar, Chennai',
       defaultQuantity: 1,
       pricePerJar: '30.00',
-      deliveryDay: 'THU',
+      deliveryDayAndAreaName: 'THU',
       jarBalance: 0,
       balance: '0.00',
     },
@@ -110,29 +121,86 @@ async function main() {
       address: '19 Park Street, Kolkata',
       defaultQuantity: 2,
       pricePerJar: '30.00',
-      deliveryDay: 'FRI',
+      deliveryDayAndAreaName: 'FRI',
       jarBalance: 0,
       balance: '0.00',
     },
   ] as const;
 
-  await prisma.customer.deleteMany({
-    where: { sellerId: seller.id, phone: { in: customers.map((c) => c.phone) } },
+  for (const customer of customers) {
+    const deliveryDayAndArea = await prisma.deliveryDayAndArea.upsert({
+      where: {
+        sellerId_name: {
+          sellerId: seller.id,
+          name: customer.deliveryDayAndAreaName,
+        },
+      },
+      update: { isActive: true },
+      create: {
+        sellerId: seller.id,
+        name: customer.deliveryDayAndAreaName,
+        isActive: true,
+      },
+    });
+
+    const updated = await prisma.customer.updateMany({
+      where: { sellerId: seller.id, phone: customer.phone },
+      data: {
+        name: customer.name,
+        address: customer.address,
+        defaultQuantity: customer.defaultQuantity,
+        pricePerJar: new Prisma.Decimal(customer.pricePerJar),
+        deliveryDayAndAreaId: deliveryDayAndArea.id,
+        jarBalance: customer.jarBalance,
+        balance: new Prisma.Decimal(customer.balance),
+        isActive: true,
+      },
+    });
+    if (updated.count === 0) {
+      await prisma.customer.create({
+        data: {
+          sellerId: seller.id,
+          name: customer.name,
+          phone: customer.phone,
+          address: customer.address,
+          defaultQuantity: customer.defaultQuantity,
+          pricePerJar: new Prisma.Decimal(customer.pricePerJar),
+          deliveryDayAndAreaId: deliveryDayAndArea.id,
+          jarBalance: customer.jarBalance,
+          balance: new Prisma.Decimal(customer.balance),
+          isActive: true,
+        },
+      });
+    }
+  }
+
+  const currentPlatformFee = await prisma.platformFee.findFirst({
+    where: { isActive: true },
+    orderBy: { effectiveFrom: 'desc' },
   });
-  await prisma.customer.createMany({
-    data: customers.map((c) => ({
-      sellerId: seller.id,
-      name: c.name,
-      phone: c.phone,
-      address: c.address,
-      defaultQuantity: c.defaultQuantity,
-      pricePerJar: new Prisma.Decimal(c.pricePerJar),
-      deliveryDay: c.deliveryDay,
-      jarBalance: c.jarBalance,
-      balance: new Prisma.Decimal(c.balance),
-      isActive: true,
-    })),
-  });
+
+  const platformFeeAlreadySet =
+    currentPlatformFee?.deliveryFeePct?.equals(desiredPlatformFeePct) &&
+    currentPlatformFee?.saleFeePct?.equals(desiredPlatformFeePct) &&
+    currentPlatformFee?.whatsappFee?.equals(desiredWhatsappMonthlyFee);
+
+  if (!platformFeeAlreadySet) {
+    await prisma.$transaction(async (tx) => {
+      await tx.platformFee.updateMany({
+        where: { isActive: true },
+        data: { isActive: false },
+      });
+      await tx.platformFee.create({
+        data: {
+          deliveryFeePct: desiredPlatformFeePct,
+          saleFeePct: desiredPlatformFeePct,
+          whatsappFee: desiredWhatsappMonthlyFee,
+          isActive: true,
+          effectiveFrom: new Date(),
+        },
+      });
+    });
+  }
 
   const insertedCustomers = await prisma.customer.count({
     where: { sellerId: seller.id, phone: { in: customers.map((c) => c.phone) } },
@@ -143,7 +211,7 @@ async function main() {
 
   // eslint-disable-next-line no-console
   console.log(
-    `Seeded admin=${admin.username}, seller=${seller.phone}, customers=${insertedCustomers}, products=${insertedProducts}`,
+    `Seeded admin=${admin.username}, seller=${seller.phone}, customers=${insertedCustomers}, products=${insertedProducts}, platformFeePct=5%, whatsappFee=1500`,
   );
 }
 

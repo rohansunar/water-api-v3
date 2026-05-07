@@ -3,11 +3,26 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Customer, Prisma } from '@prisma/client';
+import {
+  AuditAction,
+  AuditEntityType,
+  Customer,
+  Delivery,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/services/prisma.service';
-import { dayRange, todayRange } from '../../utils/date-range.util';
+import { AuditLogService } from '../../audit-log/services/audit-log.service';
+import { AuditActor, AuditEvent } from '../../audit-log/audit-log.types';
+import { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
+import { DayRange, dayRange, todayRange } from '../../utils/date-range.util';
+import { Period, periodRange } from '../../utils/period-range.util';
+import {
+  deliverySnapshot,
+  diffSnapshot,
+} from '../../utils/audit-snapshot.util';
 import { BulkDeliveryDto } from '../dto/bulk-delivery.dto';
 import { CreateDeliveryDto } from '../dto/create-delivery.dto';
+import { DeliverySummaryQueryDto } from '../dto/delivery-summary.dto';
 import { FinishDayDto } from '../dto/finish-day.dto';
 import { ListDeliveryQueryDto } from '../dto/list-delivery.dto';
 import { UpdateDeliveryDto } from '../dto/update-delivery.dto';
@@ -17,11 +32,23 @@ type DeliveryRow = Pick<
   'quantity' | 'emptyReturned' | 'isSkipped'
 >;
 
+interface DateFilterInput {
+  date?: string;
+  from?: string;
+  to?: string;
+  period?: Period;
+  periodOf?: string;
+}
+
 @Injectable()
 export class DeliveryService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly platformFee: PlatformFeeService,
+    private readonly auditLog: AuditLogService,
+  ) {}
 
-  async record(sellerId: string, dto: CreateDeliveryDto) {
+  async record(sellerId: string, dto: CreateDeliveryDto, actor: AuditActor) {
     const customer = await this.prisma.customer.findFirst({
       where: {
         id: dto.customerId,
@@ -37,8 +64,13 @@ export class DeliveryService {
     const isSkipped = dto.isSkipped ?? false;
     const quantity = isSkipped ? 0 : (dto.quantity ?? customer.defaultQuantity);
     const emptyReturned = dto.emptyReturned ?? quantity;
+    const { deliveryFeePct } = await this.platformFee.getActive();
+    const platformFeeAmount = this.platformFee.feeFor(
+      unitPrice.mul(quantity),
+      deliveryFeePct,
+    );
 
-    return this.prisma.delivery.create({
+    const created = await this.prisma.delivery.create({
       data: {
         sellerId,
         customerId: customer.id,
@@ -47,11 +79,24 @@ export class DeliveryService {
         emptyReturned,
         isSkipped,
         unitPrice,
+        platformFeePct: deliveryFeePct,
+        platformFeeAmount,
       },
     });
+
+    await this.auditLog.record({
+      sellerId,
+      entityType: AuditEntityType.DELIVERY,
+      entityId: created.id,
+      action: AuditAction.CREATED,
+      actor,
+      snapshot: deliverySnapshot(created),
+    });
+
+    return created;
   }
 
-  async recordBulk(sellerId: string, dto: BulkDeliveryDto) {
+  async recordBulk(sellerId: string, dto: BulkDeliveryDto, actor: AuditActor) {
     if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
 
     const customerIds = [...new Set(dto.items.map((i) => i.customerId))];
@@ -70,34 +115,63 @@ export class DeliveryService {
       );
     }
 
-    const data = dto.items.map((item) => {
-      const customer = byId.get(item.customerId)!;
-      const unitPrice = new Prisma.Decimal(
-        item.unitPrice ?? customer.pricePerJar,
+    const { deliveryFeePct } = await this.platformFee.getActive();
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const rows: Delivery[] = [];
+      for (const item of dto.items) {
+        const customer = byId.get(item.customerId)!;
+        const unitPrice = new Prisma.Decimal(
+          item.unitPrice ?? customer.pricePerJar,
+        );
+        const isSkipped = item.isSkipped ?? false;
+        const quantity = isSkipped
+          ? 0
+          : (item.quantity ?? customer.defaultQuantity);
+        const platformFeeAmount = this.platformFee.feeFor(
+          unitPrice.mul(quantity),
+          deliveryFeePct,
+        );
+
+        const row = await tx.delivery.create({
+          data: {
+            sellerId,
+            customerId: customer.id,
+            ...(dto.riderId ? { riderId: dto.riderId } : {}),
+            quantity,
+            emptyReturned: item.emptyReturned ?? quantity,
+            isSkipped,
+            unitPrice,
+            platformFeePct: deliveryFeePct,
+            platformFeeAmount,
+          },
+        });
+        rows.push(row);
+      }
+
+      await this.auditLog.recordMany(
+        rows.map<AuditEvent>((row) => ({
+          sellerId,
+          entityType: AuditEntityType.DELIVERY,
+          entityId: row.id,
+          action: AuditAction.CREATED,
+          actor,
+          snapshot: deliverySnapshot(row),
+        })),
+        tx,
       );
-      const isSkipped = item.isSkipped ?? false;
-      const quantity = isSkipped
-        ? 0
-        : (item.quantity ?? customer.defaultQuantity);
-      return {
-        sellerId,
-        customerId: customer.id,
-        ...(dto.riderId ? { riderId: dto.riderId } : {}),
-        quantity,
-        emptyReturned: item.emptyReturned ?? quantity,
-        isSkipped,
-        unitPrice,
-      };
+
+      return rows;
     });
 
-    const result = await this.prisma.delivery.createMany({ data });
-    return { riderId: dto.riderId, count: result.count };
+    return { riderId: dto.riderId, count: created.length };
   }
 
-  async finishDay(sellerId: string, dto: FinishDayDto) {
+  async finishDay(sellerId: string, dto: FinishDayDto, actor: AuditActor) {
     if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
     const { dayStart, dayEndExclusive } = todayRange();
     const today = dayStart.toISOString().slice(0, 10);
+    const { deliveryFeePct } = await this.platformFee.getActive();
 
     return this.prisma.$transaction(async (tx) => {
       const pending = await tx.customer.findMany({
@@ -112,11 +186,29 @@ export class DeliveryService {
       });
 
       if (pending.length > 0) {
-        await tx.delivery.createMany({
-          data: pending.map((c) =>
-            this.buildDefaultRow(sellerId, c, dto.riderId),
-          ),
-        });
+        const created: Delivery[] = [];
+        for (const c of pending) {
+          const row = await tx.delivery.create({
+            data: this.buildDefaultRow(
+              sellerId,
+              c,
+              deliveryFeePct,
+              dto.riderId,
+            ),
+          });
+          created.push(row);
+        }
+        await this.auditLog.recordMany(
+          created.map<AuditEvent>((row) => ({
+            sellerId,
+            entityType: AuditEntityType.DELIVERY,
+            entityId: row.id,
+            action: AuditAction.CREATED,
+            actor,
+            snapshot: deliverySnapshot(row),
+          })),
+          tx,
+        );
       }
 
       const deliveries = await tx.delivery.findMany({
@@ -137,7 +229,12 @@ export class DeliveryService {
     });
   }
 
-  async update(sellerId: string, id: string, dto: UpdateDeliveryDto) {
+  async update(
+    sellerId: string,
+    id: string,
+    dto: UpdateDeliveryDto,
+    actor: AuditActor,
+  ) {
     const existing = await this.prisma.delivery.findFirst({
       where: { id, sellerId },
     });
@@ -145,34 +242,91 @@ export class DeliveryService {
 
     const data: Prisma.DeliveryUpdateInput = {};
     const isSkipped = dto.isSkipped ?? existing.isSkipped;
+    let nextQuantity = existing.quantity;
+    let nextUnitPrice = existing.unitPrice;
 
     if (dto.isSkipped !== undefined) data.isSkipped = dto.isSkipped;
 
     if (isSkipped) {
       data.quantity = 0;
+      nextQuantity = 0;
     } else if (dto.quantity !== undefined) {
       data.quantity = dto.quantity;
+      nextQuantity = dto.quantity;
     }
 
     if (dto.emptyReturned !== undefined) {
       data.emptyReturned = dto.emptyReturned;
     }
 
-    return this.prisma.delivery.update({ where: { id }, data });
+    if (dto.unitPrice !== undefined) {
+      nextUnitPrice = new Prisma.Decimal(dto.unitPrice);
+      data.unitPrice = nextUnitPrice;
+    }
+
+    const recomputeFee =
+      dto.quantity !== undefined ||
+      dto.unitPrice !== undefined ||
+      dto.isSkipped !== undefined;
+    if (recomputeFee) {
+      data.platformFeeAmount = this.platformFee.feeFor(
+        nextUnitPrice.mul(nextQuantity),
+        existing.platformFeePct,
+      );
+    }
+
+    const updated = await this.prisma.delivery.update({
+      where: { id },
+      data,
+    });
+
+    const before = deliverySnapshot(existing);
+    const after = deliverySnapshot(updated);
+    await this.auditLog.record({
+      sellerId,
+      entityType: AuditEntityType.DELIVERY,
+      entityId: updated.id,
+      action: AuditAction.UPDATED,
+      actor,
+      snapshot: after,
+      changes: diffSnapshot(before, after),
+    });
+
+    return updated;
+  }
+
+  async remove(sellerId: string, id: string, actor: AuditActor) {
+    const existing = await this.prisma.delivery.findFirst({
+      where: { id, sellerId },
+    });
+    if (!existing) throw new NotFoundException('Delivery not found');
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.delivery.delete({ where: { id } });
+      await this.auditLog.record(
+        {
+          sellerId,
+          entityType: AuditEntityType.DELIVERY,
+          entityId: id,
+          action: AuditAction.DELETED,
+          actor,
+          snapshot: deliverySnapshot(existing),
+        },
+        tx,
+      );
+    });
+
+    return { id, deleted: true };
   }
 
   list(sellerId: string, q: ListDeliveryQueryDto) {
     const where: Prisma.DeliveryWhereInput = { sellerId };
     if (q.customerId) where.customerId = q.customerId;
     if (q.riderId) where.riderId = q.riderId;
-    if (q.date) {
-      const { dayStart, dayEndExclusive } = dayRange(q.date);
-      where.date = { gte: dayStart, lt: dayEndExclusive };
-    } else if (q.from || q.to) {
-      where.date = {};
-      if (q.from) where.date.gte = dayRange(q.from).dayStart;
-      if (q.to) where.date.lt = dayRange(q.to).dayEndExclusive;
-    }
+
+    const range = this.resolveDateFilter(q);
+    if (range) where.date = { gte: range.dayStart, lt: range.dayEndExclusive };
+
     return this.prisma.delivery.findMany({
       where,
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
@@ -180,11 +334,90 @@ export class DeliveryService {
     });
   }
 
+  async summary(sellerId: string, q: DeliverySummaryQueryDto) {
+    const where: Prisma.DeliveryWhereInput = { sellerId };
+    if (q.customerId) where.customerId = q.customerId;
+    if (q.riderId) where.riderId = q.riderId;
+    if (q.deliveryDayAndAreaId) {
+      where.customer = { deliveryDayAndAreaId: q.deliveryDayAndAreaId };
+    }
+
+    const range = this.resolveDateFilter(q);
+    if (range) where.date = { gte: range.dayStart, lt: range.dayEndExclusive };
+
+    const deliveries = await this.prisma.delivery.findMany({
+      where,
+      select: {
+        quantity: true,
+        emptyReturned: true,
+        isSkipped: true,
+        unitPrice: true,
+        platformFeeAmount: true,
+      },
+    });
+
+    const totalJarsDelivered = deliveries.reduce((s, d) => s + d.quantity, 0);
+    const emptyJarsCollected = deliveries.reduce(
+      (s, d) => s + d.emptyReturned,
+      0,
+    );
+    const skippedRecords = deliveries.filter((d) => d.isSkipped).length;
+    const jarsRevenue = deliveries.reduce(
+      (s, d) => s.plus(d.unitPrice.mul(d.quantity)),
+      new Prisma.Decimal(0),
+    );
+    const platformFees = deliveries.reduce(
+      (s, d) => s.plus(d.platformFeeAmount),
+      new Prisma.Decimal(0),
+    );
+
+    return {
+      range: this.describeRange(q, range),
+      totalRecords: deliveries.length,
+      skippedRecords,
+      totalJarsDelivered,
+      emptyJarsCollected,
+      jarsRevenue: jarsRevenue.toFixed(2),
+      platformFees: platformFees.toFixed(2),
+    };
+  }
+
+  private resolveDateFilter(q: DateFilterInput): DayRange | null {
+    if (q.period) return periodRange(q.period, q.periodOf);
+    if (q.date) return dayRange(q.date);
+    if (q.from || q.to) {
+      const start = q.from ? dayRange(q.from).dayStart : new Date(0);
+      const end = q.to
+        ? dayRange(q.to).dayEndExclusive
+        : new Date(8640000000000000);
+      return { dayStart: start, dayEndExclusive: end };
+    }
+    return null;
+  }
+
+  private describeRange(q: DateFilterInput, range: DayRange | null) {
+    if (!range) return { type: 'all' as const };
+    const fromIso = range.dayStart.toISOString().slice(0, 10);
+    const toIso = new Date(range.dayEndExclusive.getTime() - 1)
+      .toISOString()
+      .slice(0, 10);
+    if (q.period) {
+      return { type: q.period, from: fromIso, to: toIso };
+    }
+    if (q.date) return { type: 'day' as const, from: fromIso, to: toIso };
+    return { type: 'custom' as const, from: fromIso, to: toIso };
+  }
+
   private buildDefaultRow(
     sellerId: string,
     customer: Customer,
+    deliveryFeePct: Prisma.Decimal,
     riderId?: string,
-  ): Prisma.DeliveryCreateManyInput {
+  ): Prisma.DeliveryUncheckedCreateInput {
+    const platformFeeAmount = this.platformFee.feeFor(
+      customer.pricePerJar.mul(customer.defaultQuantity),
+      deliveryFeePct,
+    );
     return {
       sellerId,
       customerId: customer.id,
@@ -193,6 +426,8 @@ export class DeliveryService {
       emptyReturned: customer.defaultQuantity,
       isSkipped: false,
       unitPrice: customer.pricePerJar,
+      platformFeePct: deliveryFeePct,
+      platformFeeAmount,
     };
   }
 
