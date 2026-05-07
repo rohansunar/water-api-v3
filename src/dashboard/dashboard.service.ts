@@ -79,7 +79,9 @@ export class DashboardService {
       return range;
     }
     const today = new Date();
-    return new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+    return new Date(
+      Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()),
+    );
   }
 
   private describeRange(q: DashboardQueryDto): string {
@@ -93,6 +95,9 @@ export class DashboardService {
 
 function parseDate(value: string): Date {
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) throw new BadRequestException(`Invalid date: ${value}`);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  if (Number.isNaN(d.getTime()))
+    throw new BadRequestException(`Invalid date: ${value}`);
+  return new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+  );
 }

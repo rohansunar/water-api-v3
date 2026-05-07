@@ -33,7 +33,10 @@ export class CustomerController {
   }
 
   @Get(':id')
-  getOne(@CurrentUser() user: JwtPayload, @Param('id', ParseUUIDPipe) id: string) {
+  getOne(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
     return this.customers.getOne(user.sub, id);
   }
 
@@ -52,17 +55,25 @@ export class CustomerController {
   }
 
   @Delete(':id')
-  softDelete(@CurrentUser() user: JwtPayload, @Param('id', ParseUUIDPipe) id: string) {
+  softDelete(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
     return this.customers.softDelete(user.sub, id);
   }
 
   @Post('bulk')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_CSV_BYTES } }))
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_CSV_BYTES } }),
+  )
   bulk(
     @CurrentUser() user: JwtPayload,
     @UploadedFile() file: Express.Multer.File | undefined,
   ) {
-    if (!file) throw new BadRequestException('CSV file is required (field name: "file")');
+    if (!file)
+      throw new BadRequestException(
+        'CSV file is required (field name: "file")',
+      );
     return this.customers.bulkUploadCsv(user.sub, file.buffer);
   }
 }

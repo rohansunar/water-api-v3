@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreatePaymentDto } from './dto/create-payment.dto';
@@ -34,10 +38,13 @@ export class PaymentService {
       const invoice = await this.prisma.invoice.findFirst({
         where: { id: dto.invoiceId, sellerId, customerId: customer.id },
       });
-      if (!invoice) throw new NotFoundException('Invoice not found for this customer');
+      if (!invoice)
+        throw new NotFoundException('Invoice not found for this customer');
     }
 
-    const paymentDate = dto.paymentDate ? parseDate(dto.paymentDate) : todayUtc();
+    const paymentDate = dto.paymentDate
+      ? parseDate(dto.paymentDate)
+      : todayUtc();
     const amount = new Prisma.Decimal(dto.amount);
 
     const payment = await this.prisma.payment.create({
@@ -79,11 +86,16 @@ export class PaymentService {
 
 function parseDate(value: string): Date {
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) throw new BadRequestException(`Invalid date: ${value}`);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  if (Number.isNaN(d.getTime()))
+    throw new BadRequestException(`Invalid date: ${value}`);
+  return new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+  );
 }
 
 function todayUtc(): Date {
   const d = new Date();
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  return new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+  );
 }

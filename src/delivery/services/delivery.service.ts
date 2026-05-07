@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Customer, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { dayRange, todayRange } from '../../utils/date-range.util';
@@ -61,14 +65,20 @@ export class DeliveryService {
     const byId = new Map(customers.map((c) => [c.id, c]));
     const missing = customerIds.filter((id) => !byId.has(id));
     if (missing.length > 0) {
-      throw new BadRequestException(`Unknown customer ids: ${missing.join(', ')}`);
+      throw new BadRequestException(
+        `Unknown customer ids: ${missing.join(', ')}`,
+      );
     }
 
     const data = dto.items.map((item) => {
       const customer = byId.get(item.customerId)!;
-      const unitPrice = new Prisma.Decimal(item.unitPrice ?? customer.pricePerJar);
+      const unitPrice = new Prisma.Decimal(
+        item.unitPrice ?? customer.pricePerJar,
+      );
       const isSkipped = item.isSkipped ?? false;
-      const quantity = isSkipped ? 0 : (item.quantity ?? customer.defaultQuantity);
+      const quantity = isSkipped
+        ? 0
+        : (item.quantity ?? customer.defaultQuantity);
       return {
         sellerId,
         customerId: customer.id,
@@ -95,7 +105,9 @@ export class DeliveryService {
           sellerId,
           isActive: true,
           deliveryDayAndAreaId: dto.deliveryDayAndAreaId,
-          deliveries: { none: { date: { gte: dayStart, lt: dayEndExclusive } } },
+          deliveries: {
+            none: { date: { gte: dayStart, lt: dayEndExclusive } },
+          },
         },
       });
 
@@ -191,7 +203,10 @@ export class DeliveryService {
     deliveryDayAndAreaId: string,
   ) {
     const totalJarsDelivered = deliveries.reduce((s, d) => s + d.quantity, 0);
-    const emptyJarsCollected = deliveries.reduce((s, d) => s + d.emptyReturned, 0);
+    const emptyJarsCollected = deliveries.reduce(
+      (s, d) => s + d.emptyReturned,
+      0,
+    );
     const skippedCustomers = deliveries.filter((d) => d.isSkipped).length;
     return {
       date,

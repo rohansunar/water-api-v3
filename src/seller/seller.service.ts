@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@prisma/client';
 import { OtpService } from '../otp/otp.service';
@@ -16,7 +20,8 @@ export class SellerService {
 
   async requestOtp(phone: string) {
     const seller = await this.prisma.seller.findUnique({ where: { phone } });
-    if (seller && !seller.isActive) throw new UnauthorizedException('Seller is inactive');
+    if (seller && !seller.isActive)
+      throw new UnauthorizedException('Seller is inactive');
     await this.otp.issue(phone, UserRole.SELLER);
     return { message: 'OTP sent', phone };
   }
@@ -42,7 +47,9 @@ export class SellerService {
   }
 
   async getMe(sellerId: string) {
-    const seller = await this.prisma.seller.findUnique({ where: { id: sellerId } });
+    const seller = await this.prisma.seller.findUnique({
+      where: { id: sellerId },
+    });
     if (!seller) throw new NotFoundException('Seller not found');
     return this.toProfile(seller);
   }

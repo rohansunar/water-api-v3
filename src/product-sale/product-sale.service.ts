@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateProductSaleDto } from './dto/create-product-sale.dto';
@@ -10,7 +14,9 @@ export class ProductSaleService {
 
   async record(sellerId: string, dto: CreateProductSaleDto) {
     const [customer, rider, product] = await Promise.all([
-      this.prisma.customer.findFirst({ where: { id: dto.customerId, sellerId } }),
+      this.prisma.customer.findFirst({
+        where: { id: dto.customerId, sellerId },
+      }),
       dto.riderId
         ? this.prisma.rider.findFirst({ where: { id: dto.riderId, sellerId } })
         : Promise.resolve(null),
@@ -62,8 +68,11 @@ export class ProductSaleService {
 
 function dayRange(value: string): { dayStart: Date; dayEndExclusive: Date } {
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) throw new BadRequestException(`Invalid date: ${value}`);
-  const dayStart = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  if (Number.isNaN(d.getTime()))
+    throw new BadRequestException(`Invalid date: ${value}`);
+  const dayStart = new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+  );
   const dayEndExclusive = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
   return { dayStart, dayEndExclusive };
 }

@@ -1,4 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { parse } from 'csv-parse/sync';
 import { PrismaService } from '../prisma/prisma.service';
@@ -19,7 +24,8 @@ const CSV_COLUMNS = [
 ] as const;
 
 const PHONE_REGEX = /^\+?[1-9]\d{7,14}$/;
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface RowError {
   row: number;
@@ -49,7 +55,9 @@ export class CustomerService {
   }
 
   async getOne(sellerId: string, id: string) {
-    const customer = await this.prisma.customer.findFirst({ where: { id, sellerId } });
+    const customer = await this.prisma.customer.findFirst({
+      where: { id, sellerId },
+    });
     if (!customer) throw new NotFoundException('Customer not found');
     return customer;
   }
@@ -62,11 +70,16 @@ export class CustomerService {
 
   async softDelete(sellerId: string, id: string) {
     await this.assertOwned(sellerId, id);
-    return this.prisma.customer.update({ where: { id }, data: { isActive: false } });
+    return this.prisma.customer.update({
+      where: { id },
+      data: { isActive: false },
+    });
   }
 
   private async assertOwned(sellerId: string, id: string) {
-    const customer = await this.prisma.customer.findFirst({ where: { id, sellerId } });
+    const customer = await this.prisma.customer.findFirst({
+      where: { id, sellerId },
+    });
     if (!customer) throw new NotFoundException('Customer not found');
   }
 
@@ -85,7 +98,8 @@ export class CustomerService {
       throw new BadRequestException(`Invalid CSV: ${(err as Error).message}`);
     }
 
-    if (records.length === 0) throw new BadRequestException('CSV has no data rows');
+    if (records.length === 0)
+      throw new BadRequestException('CSV has no data rows');
 
     const valid: Prisma.CustomerCreateManyInput[] = [];
     const errors: RowError[] = [];
@@ -115,21 +129,29 @@ export class CustomerService {
   }
 
   private async assertRiderInSeller(sellerId: string, riderId: string) {
-    const rider = await this.prisma.rider.findFirst({ where: { id: riderId, sellerId } });
-    if (!rider) throw new ForbiddenException('Rider does not belong to this seller');
+    const rider = await this.prisma.rider.findFirst({
+      where: { id: riderId, sellerId },
+    });
+    if (!rider)
+      throw new ForbiddenException('Rider does not belong to this seller');
   }
 
-  private normalizeRow(raw: Record<string, string>, _rowNum: number):
-    | (Omit<Prisma.CustomerCreateManyInput, 'sellerId'>)
-    | { error: string } {
+  private normalizeRow(
+    raw: Record<string, string>,
+    _rowNum: number,
+  ): Omit<Prisma.CustomerCreateManyInput, 'sellerId'> | { error: string } {
     const name = raw.name?.trim();
     const phone = raw.phone?.trim();
 
     if (!name) return { error: 'name is required' };
     if (!phone) return { error: 'phone is required' };
-    if (!PHONE_REGEX.test(phone)) return { error: 'phone must be E.164 format' };
+    if (!PHONE_REGEX.test(phone))
+      return { error: 'phone must be E.164 format' };
 
-    const data: Omit<Prisma.CustomerCreateManyInput, 'sellerId'> = { name, phone };
+    const data: Omit<Prisma.CustomerCreateManyInput, 'sellerId'> = {
+      name,
+      phone,
+    };
 
     const nameLocal = raw.nameLocal?.trim();
     if (nameLocal) data.nameLocal = nameLocal;

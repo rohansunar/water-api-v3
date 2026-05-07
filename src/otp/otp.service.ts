@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { createHmac, randomInt } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -9,7 +14,8 @@ const OTP_MAX_ATTEMPTS = 5;
 @Injectable()
 export class OtpService {
   private readonly logger = new Logger(OtpService.name);
-  private readonly secret = process.env.OTP_HMAC_SECRET ?? 'dev-otp-secret-change-me';
+  private readonly secret =
+    process.env.OTP_HMAC_SECRET ?? 'dev-otp-secret-change-me';
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -23,7 +29,9 @@ export class OtpService {
     });
 
     if (process.env.NODE_ENV !== 'production') {
-      this.logger.log(`OTP for ${role} ${phone}: ${code} (expires in ${OTP_TTL_MINUTES}m)`);
+      this.logger.log(
+        `OTP for ${role} ${phone}: ${code} (expires in ${OTP_TTL_MINUTES}m)`,
+      );
     }
     // TODO: integrate SMS / WhatsApp gateway here
   }
@@ -35,7 +43,8 @@ export class OtpService {
     });
 
     if (!record) throw new UnauthorizedException('No OTP requested');
-    if (record.expiresAt < new Date()) throw new UnauthorizedException('OTP expired');
+    if (record.expiresAt < new Date())
+      throw new UnauthorizedException('OTP expired');
     if (record.attempts >= OTP_MAX_ATTEMPTS) {
       throw new UnauthorizedException('Too many attempts');
     }
@@ -56,6 +65,8 @@ export class OtpService {
   }
 
   private hash(phone: string, role: UserRole, code: string): string {
-    return createHmac('sha256', this.secret).update(`${phone}:${role}:${code}`).digest('hex');
+    return createHmac('sha256', this.secret)
+      .update(`${phone}:${role}:${code}`)
+      .digest('hex');
   }
 }

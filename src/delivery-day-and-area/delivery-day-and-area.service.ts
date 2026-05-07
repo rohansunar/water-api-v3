@@ -1,6 +1,6 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { translateUniqueViolation } from './delivery-day-and-area.errors';
 import { CreateDeliveryDayAndAreaDto } from './dto/create-delivery-day-and-area.dto';
 import { UpdateDeliveryDayAndAreaDto } from './dto/update-delivery-day-and-area.dto';
 
@@ -14,7 +14,7 @@ export class DeliveryDayAndAreaService {
         data: { sellerId, name: dto.name },
       });
     } catch (err) {
-      throw this.translateUniqueViolation(err);
+      throw translateUniqueViolation(err);
     }
   }
 
@@ -33,7 +33,7 @@ export class DeliveryDayAndAreaService {
         data: dto,
       });
     } catch (err) {
-      throw this.translateUniqueViolation(err);
+      throw translateUniqueViolation(err);
     }
   }
 
@@ -50,15 +50,5 @@ export class DeliveryDayAndAreaService {
       where: { id, sellerId },
     });
     if (!found) throw new NotFoundException('Delivery day/area not found');
-  }
-
-  private translateUniqueViolation(err: unknown): unknown {
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === 'P2002'
-    ) {
-      return new ConflictException('Delivery day/area name already exists');
-    }
-    return err;
   }
 }

@@ -25,11 +25,16 @@ export class ProductService {
 
   async deactivate(sellerId: string, id: string) {
     await this.assertOwned(sellerId, id);
-    return this.prisma.product.update({ where: { id }, data: { isActive: false } });
+    return this.prisma.product.update({
+      where: { id },
+      data: { isActive: false },
+    });
   }
 
   private async assertOwned(sellerId: string, id: string) {
-    const product = await this.prisma.product.findFirst({ where: { id, sellerId } });
+    const product = await this.prisma.product.findFirst({
+      where: { id, sellerId },
+    });
     if (!product) throw new NotFoundException('Product not found');
   }
 }

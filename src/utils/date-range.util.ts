@@ -15,7 +15,9 @@ export function parseDate(value: string): Date {
 
 export function dayStart(value: string): Date {
   const d = parseDate(value);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  return new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+  );
 }
 
 export function dayRange(value: string): DayRange {

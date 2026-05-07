@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PaymentType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { GenerateInvoiceDto } from './dto/generate-invoice.dto';
@@ -69,7 +73,11 @@ export class InvoiceService {
     const { from, endExclusive } = monthRange(invoice.month);
     const [deliveries, sales] = await Promise.all([
       this.prisma.delivery.findMany({
-        where: { sellerId, customerId: invoice.customerId, date: { gte: from, lt: endExclusive } },
+        where: {
+          sellerId,
+          customerId: invoice.customerId,
+          date: { gte: from, lt: endExclusive },
+        },
         orderBy: { date: 'asc' },
       }),
       this.prisma.sale.findMany({
@@ -103,8 +111,12 @@ export class InvoiceService {
     const range = monthRange(month);
 
     const customers = dto.customerId
-      ? await this.prisma.customer.findMany({ where: { id: dto.customerId, sellerId } })
-      : await this.prisma.customer.findMany({ where: { sellerId, isActive: true } });
+      ? await this.prisma.customer.findMany({
+          where: { id: dto.customerId, sellerId },
+        })
+      : await this.prisma.customer.findMany({
+          where: { sellerId, isActive: true },
+        });
 
     if (dto.customerId && customers.length === 0) {
       throw new NotFoundException('Customer not found');
@@ -113,12 +125,18 @@ export class InvoiceService {
     const built = await Promise.all(
       customers.map((c) => this.buildAndUpsert(sellerId, c.id, month, range)),
     );
-    const invoices = built.filter((i): i is NonNullable<typeof i> => i !== null);
+    const invoices = built.filter(
+      (i): i is NonNullable<typeof i> => i !== null,
+    );
     const skipped = built.length - invoices.length;
     return { month, count: invoices.length, skipped, invoices };
   }
 
-  async generateForCustomer(sellerId: string, customerId: string, month?: string) {
+  async generateForCustomer(
+    sellerId: string,
+    customerId: string,
+    month?: string,
+  ) {
     const customer = await this.prisma.customer.findFirst({
       where: { id: customerId, sellerId },
     });
@@ -173,7 +191,10 @@ export class InvoiceService {
       new Prisma.Decimal(0),
     );
     const previousBalance = prevUnpaid.reduce((s, inv) => {
-      const paid = inv.payments.reduce((p, x) => p.plus(x.amount), new Prisma.Decimal(0));
+      const paid = inv.payments.reduce(
+        (p, x) => p.plus(x.amount),
+        new Prisma.Decimal(0),
+      );
       return s.plus(inv.totalAmount.minus(paid));
     }, new Prisma.Decimal(0));
 
@@ -237,6 +258,9 @@ function monthRange(month: string): {
 
 function dayStart(value: string): Date {
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) throw new BadRequestException(`Invalid date: ${value}`);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  if (Number.isNaN(d.getTime()))
+    throw new BadRequestException(`Invalid date: ${value}`);
+  return new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+  );
 }

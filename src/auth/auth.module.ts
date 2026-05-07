@@ -9,7 +9,9 @@ import { RolesGuard } from './guards/roles.guard';
   imports: [
     JwtModule.register({
       secret: process.env.JWT_SECRET ?? 'dev-secret-change-me',
-      signOptions: { expiresIn: (process.env.JWT_EXPIRES_IN ?? '7d') as `${number}d` },
+      signOptions: {
+        expiresIn: (process.env.JWT_EXPIRES_IN ?? '7d') as `${number}d`,
+      },
     }),
   ],
   providers: [

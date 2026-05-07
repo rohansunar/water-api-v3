@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { hashPassword } from '../src/admin/admin-password.util';
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
@@ -13,6 +14,19 @@ async function main() {
   }
 
   await prisma.$connect();
+
+  const adminUsername = process.env.SEED_ADMIN_USERNAME ?? 'admin';
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD ?? 'admin@12345';
+  const admin = await prisma.admin.upsert({
+    where: { username: adminUsername },
+    update: { isActive: true },
+    create: {
+      username: adminUsername,
+      passwordHash: hashPassword(adminPassword),
+      name: 'Default Admin',
+      isActive: true,
+    },
+  });
 
   const seller = await prisma.seller.upsert({
     where: { phone: '9832012345' },
@@ -129,7 +143,7 @@ async function main() {
 
   // eslint-disable-next-line no-console
   console.log(
-    `Seeded seller=${seller.phone}, customers=${insertedCustomers}, products=${insertedProducts}`,
+    `Seeded admin=${admin.username}, seller=${seller.phone}, customers=${insertedCustomers}, products=${insertedProducts}`,
   );
 }
 
