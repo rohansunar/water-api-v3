@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
-import { SellerController } from './seller.controller';
-import { SellerService } from './seller.service';
+import { AdminSellerController } from './controllers/admin-seller.controller';
+import { AdminSellerService } from './services/admin-seller.service';
+import { SellerController } from './controllers/seller.controller';
+import { SellerService } from './services/seller.service';
 
 @Module({
-  controllers: [SellerController],
-  providers: [SellerService],
+  controllers: [SellerController, AdminSellerController],
+  providers: [SellerService, AdminSellerService],
 })
 export class SellerModule {}

@@ -1,5 +1,5 @@
 import { Global, Module } from '@nestjs/common';
-import { OtpService } from './otp.service';
+import { OtpService } from './services/otp.service';
 
 @Global()
 @Module({
