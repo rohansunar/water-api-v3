@@ -10,20 +10,21 @@ model Customer {
   lng             Decimal?    @db.Decimal(11, 8)
   defaultQuantity Int         @default(2)
   pricePerJar     Decimal     @default(30.00) @db.Decimal(10, 2)
-  deliveryDayAndArea String?  @map("deliveryDay")
+  deliveryDayAndAreaId String?  @map("deliveryDayId")
   routeOrder      Int?
   jarBalance      Int         @default(0)
   balance         Decimal     @default(0.00) @db.Decimal(10, 2)
   isActive        Boolean     @default(true)
   createdAt       DateTime    @default(now())
 
-  seller        Seller        @relation(fields: [sellerId], references: [id])
-  rider         Rider?        @relation(fields: [riderId], references: [id])
-  deliveries    Delivery[]
-  sales         Sale[]
-  invoices      Invoice[]
-  payments      Payment[]
+  seller             Seller              @relation(fields: [sellerId], references: [id])
+  rider              Rider?              @relation(fields: [riderId], references: [id])
+  deliveryDayAndArea DeliveryDayAndArea? @relation(fields: [deliveryDayAndAreaId], references: [id])
+  deliveries         Delivery[]
+  sales              Sale[]
+  invoices           Invoice[]
+  payments           Payment[]
 
-  @@index([sellerId, deliveryDayAndArea, routeOrder])
+  @@index([sellerId, deliveryDayAndAreaId, routeOrder])
   @@index([riderId])
 }

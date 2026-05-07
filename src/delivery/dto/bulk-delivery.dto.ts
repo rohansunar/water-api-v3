@@ -47,6 +47,9 @@ export class BulkDeliveryDto {
   @IsUUID()
   riderId?: string;
 
+  @IsUUID()
+  deliveryDayAndAreaId!: string;
+
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(500)

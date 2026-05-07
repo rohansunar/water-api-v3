@@ -5,6 +5,7 @@ import { AuthModule } from '../auth/auth.module';
 import { CustomerModule } from '../customer/customer.module';
 import { DashboardModule } from '../dashboard/dashboard.module';
 import { DeliveryModule } from '../delivery/delivery.module';
+import { DeliveryDayAndAreaModule } from '../delivery-day-and-area/delivery-day-and-area.module';
 import { InvoiceModule } from '../invoice/invoice.module';
 import { OtpModule } from '../otp/otp.module';
 import { PaymentModule } from '../payment/payment.module';
@@ -20,6 +21,7 @@ import { SellerModule } from '../seller/seller.module';
     OtpModule,
     SellerModule,
     CustomerModule,
+    DeliveryDayAndAreaModule,
     ProductModule,
     DeliveryModule,
     ProductSaleModule,

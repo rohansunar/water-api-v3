@@ -14,11 +14,12 @@ const CSV_COLUMNS = [
   'lng',
   'defaultQuantity',
   'pricePerJar',
-  'deliveryDayAndArea',
+  'deliveryDayAndAreaId',
   'routeOrder',
 ] as const;
 
 const PHONE_REGEX = /^\+?[1-9]\d{7,14}$/;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface RowError {
   row: number;
@@ -39,7 +40,11 @@ export class CustomerService {
   async list(sellerId: string) {
     return this.prisma.customer.findMany({
       where: { sellerId, isActive: true },
-      orderBy: [{ deliveryDayAndArea: 'asc' }, { routeOrder: 'asc' }, { name: 'asc' }],
+      orderBy: [
+        { deliveryDayAndArea: { name: 'asc' } },
+        { routeOrder: 'asc' },
+        { name: 'asc' },
+      ],
     });
   }
 
@@ -156,8 +161,13 @@ export class CustomerService {
       data.pricePerJar = new Prisma.Decimal(pricePerJar);
     }
 
-    const deliveryDayAndArea = raw.deliveryDayAndArea?.trim();
-    if (deliveryDayAndArea) data.deliveryDayAndArea = deliveryDayAndArea;
+    const deliveryDayAndAreaId = raw.deliveryDayAndAreaId?.trim();
+    if (deliveryDayAndAreaId) {
+      if (!UUID_REGEX.test(deliveryDayAndAreaId)) {
+        return { error: 'deliveryDayAndAreaId must be a UUID' };
+      }
+      data.deliveryDayAndAreaId = deliveryDayAndAreaId;
+    }
 
     const routeOrder = this.toInt(raw.routeOrder);
     if (routeOrder !== undefined) {

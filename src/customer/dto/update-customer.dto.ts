@@ -62,9 +62,8 @@ export class UpdateCustomerDto {
   pricePerJar?: number;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(20)
-  deliveryDayAndArea?: string;
+  @IsUUID()
+  deliveryDayAndAreaId?: string;
 
   @IsOptional()
   @Type(() => Number)

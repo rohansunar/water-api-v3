@@ -21,13 +21,14 @@ model Seller {
   lastLogin     DateTime?
   createdAt     DateTime     @default(now())
 
-  customers           Customer[]
-  riders              Rider[]
-  products            Product[]
-  deliveries          Delivery[]
-  sales               Sale[]
-  cashCollections     CashCollection[]
-  invoices            Invoice[]
-  payments            Payment[]
-  verifiedCollections CashCollection[] @relation("VerifiedBySeller")
+  customers            Customer[]
+  riders               Rider[]
+  products             Product[]
+  deliveries           Delivery[]
+  sales                Sale[]
+  cashCollections      CashCollection[]
+  invoices             Invoice[]
+  payments             Payment[]
+  deliveryDaysAndAreas DeliveryDayAndArea[]
+  verifiedCollections  CashCollection[] @relation("VerifiedBySeller")
 }

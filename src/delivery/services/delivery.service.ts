@@ -19,7 +19,11 @@ export class DeliveryService {
 
   async record(sellerId: string, dto: CreateDeliveryDto) {
     const customer = await this.prisma.customer.findFirst({
-      where: { id: dto.customerId, sellerId },
+      where: {
+        id: dto.customerId,
+        sellerId,
+        deliveryDayAndAreaId: dto.deliveryDayAndAreaId,
+      },
     });
     if (!customer) throw new NotFoundException('Customer not found');
 
@@ -48,7 +52,11 @@ export class DeliveryService {
 
     const customerIds = [...new Set(dto.items.map((i) => i.customerId))];
     const customers = await this.prisma.customer.findMany({
-      where: { sellerId, id: { in: customerIds } },
+      where: {
+        sellerId,
+        id: { in: customerIds },
+        deliveryDayAndAreaId: dto.deliveryDayAndAreaId,
+      },
     });
     const byId = new Map(customers.map((c) => [c.id, c]));
     const missing = customerIds.filter((id) => !byId.has(id));
@@ -80,16 +88,13 @@ export class DeliveryService {
     if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
     const { dayStart, dayEndExclusive } = todayRange();
     const today = dayStart.toISOString().slice(0, 10);
-    const areaFilter = dto.deliveryDayAndArea
-      ? { deliveryDayAndArea: dto.deliveryDayAndArea }
-      : {};
 
     return this.prisma.$transaction(async (tx) => {
       const pending = await tx.customer.findMany({
         where: {
           sellerId,
           isActive: true,
-          ...areaFilter,
+          deliveryDayAndAreaId: dto.deliveryDayAndAreaId,
           deliveries: { none: { date: { gte: dayStart, lt: dayEndExclusive } } },
         },
       });
@@ -106,7 +111,7 @@ export class DeliveryService {
         where: {
           sellerId,
           date: { gte: dayStart, lt: dayEndExclusive },
-          ...(dto.deliveryDayAndArea ? { customer: areaFilter } : {}),
+          customer: { deliveryDayAndAreaId: dto.deliveryDayAndAreaId },
         },
         select: { quantity: true, emptyReturned: true, isSkipped: true },
       });
@@ -115,7 +120,7 @@ export class DeliveryService {
         today,
         pending.length,
         deliveries,
-        dto.deliveryDayAndArea,
+        dto.deliveryDayAndAreaId,
       );
     });
   }
@@ -183,14 +188,14 @@ export class DeliveryService {
     date: string,
     defaultsAdded: number,
     deliveries: DeliveryRow[],
-    deliveryDayAndArea?: string,
+    deliveryDayAndAreaId: string,
   ) {
     const totalJarsDelivered = deliveries.reduce((s, d) => s + d.quantity, 0);
     const emptyJarsCollected = deliveries.reduce((s, d) => s + d.emptyReturned, 0);
     const skippedCustomers = deliveries.filter((d) => d.isSkipped).length;
     return {
       date,
-      ...(deliveryDayAndArea ? { deliveryDayAndArea } : {}),
+      deliveryDayAndAreaId,
       defaultsAdded,
       totalCustomers: deliveries.length,
       skippedCustomers,

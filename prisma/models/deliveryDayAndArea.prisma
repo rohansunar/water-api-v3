@@ -1,0 +1,13 @@
+model DeliveryDayAndArea {
+  id        String   @id @default(uuid())
+  sellerId  String
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  seller    Seller     @relation(fields: [sellerId], references: [id])
+  customers Customer[]
+
+  @@unique([sellerId, name])
+  @@index([sellerId, isActive])
+}
