@@ -1,0 +1,21 @@
+enum PlatformFeePaymentMethod {
+  CASH
+  UPI
+  BANK
+  OTHER
+}
+
+model PlatformFeePayment {
+  id          String                   @id @default(uuid())
+  sellerId    String
+  amount      Decimal                  @db.Decimal(10, 2)
+  method      PlatformFeePaymentMethod @default(UPI)
+  paymentDate DateTime                 @db.Date
+  reference   String?
+  note        String?
+  createdAt   DateTime                 @default(now())
+
+  seller Seller @relation(fields: [sellerId], references: [id])
+
+  @@index([sellerId, paymentDate])
+}

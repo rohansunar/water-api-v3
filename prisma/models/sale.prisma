@@ -23,7 +23,7 @@ model Sale {
   rider    Rider?   @relation(fields: [riderId], references: [id])
   product  Product  @relation(fields: [productId], references: [id])
 
-  @@map("ProductSale")
+  @@map("Sale")
   @@index([sellerId, date])
   @@index([customerId, date])
   @@index([riderId, date, paymentType])

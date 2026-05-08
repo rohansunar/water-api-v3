@@ -13,6 +13,7 @@ import { PrismaService } from '../../prisma/services/prisma.service';
 import { AuditLogService } from '../../audit-log/services/audit-log.service';
 import { AuditActor } from '../../audit-log/audit-log.types';
 import { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
+import { PlatformFeeLedgerService } from '../../platform-fee/services/platform-fee-ledger.service';
 import { DayRange, dayRange } from '../../utils/date-range.util';
 import { Period, periodRange } from '../../utils/period-range.util';
 import { diffSnapshot, saleSnapshot } from '../../utils/audit-snapshot.util';
@@ -34,6 +35,7 @@ export class ProductSaleService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly platformFee: PlatformFeeService,
+    private readonly ledger: PlatformFeeLedgerService,
     private readonly auditLog: AuditLogService,
   ) {}
 
@@ -57,31 +59,43 @@ export class ProductSaleService {
     const { saleFeePct } = await this.platformFee.getActive();
     const platformFeeAmount = this.platformFee.feeFor(totalAmount, saleFeePct);
 
-    const created = await this.prisma.sale.create({
-      data: {
+    return this.prisma.$transaction(async (tx) => {
+      const created = await tx.sale.create({
+        data: {
+          sellerId,
+          customerId: customer.id,
+          ...(rider ? { riderId: rider.id } : {}),
+          productId: product.id,
+          quantity: dto.quantity,
+          paymentType: dto.paymentType,
+          unitPrice,
+          totalAmount,
+          platformFeePct: saleFeePct,
+          platformFeeAmount,
+        },
+      });
+
+      await this.ledger.recordSaleCharge(
+        tx,
         sellerId,
-        customerId: customer.id,
-        ...(rider ? { riderId: rider.id } : {}),
-        productId: product.id,
-        quantity: dto.quantity,
-        paymentType: dto.paymentType,
-        unitPrice,
-        totalAmount,
-        platformFeePct: saleFeePct,
-        platformFeeAmount,
-      },
-    });
+        created.id,
+        created.platformFeeAmount,
+      );
 
-    await this.auditLog.record({
-      sellerId,
-      entityType: AuditEntityType.SALE,
-      entityId: created.id,
-      action: AuditAction.CREATED,
-      actor,
-      snapshot: saleSnapshot(created),
-    });
+      await this.auditLog.record(
+        {
+          sellerId,
+          entityType: AuditEntityType.SALE,
+          entityId: created.id,
+          action: AuditAction.CREATED,
+          actor,
+          snapshot: saleSnapshot(created),
+        },
+        tx,
+      );
 
-    return created;
+      return created;
+    });
   }
 
   async update(
@@ -116,21 +130,31 @@ export class ProductSaleService {
       );
     }
 
-    const updated = await this.prisma.sale.update({ where: { id }, data });
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.sale.update({ where: { id }, data });
 
-    const before = saleSnapshot(existing);
-    const after = saleSnapshot(updated);
-    await this.auditLog.record({
-      sellerId,
-      entityType: AuditEntityType.SALE,
-      entityId: updated.id,
-      action: AuditAction.UPDATED,
-      actor,
-      snapshot: after,
-      changes: diffSnapshot(before, after),
+      if (dto.quantity !== undefined || dto.unitPrice !== undefined) {
+        const delta = updated.platformFeeAmount.minus(existing.platformFeeAmount);
+        await this.ledger.adjustSale(tx, sellerId, id, delta);
+      }
+
+      const before = saleSnapshot(existing);
+      const after = saleSnapshot(updated);
+      await this.auditLog.record(
+        {
+          sellerId,
+          entityType: AuditEntityType.SALE,
+          entityId: updated.id,
+          action: AuditAction.UPDATED,
+          actor,
+          snapshot: after,
+          changes: diffSnapshot(before, after),
+        },
+        tx,
+      );
+
+      return updated;
     });
-
-    return updated;
   }
 
   async remove(sellerId: string, id: string, actor: AuditActor) {
@@ -141,6 +165,12 @@ export class ProductSaleService {
 
     await this.prisma.$transaction(async (tx) => {
       await tx.sale.delete({ where: { id } });
+      await this.ledger.reverseSale(
+        tx,
+        sellerId,
+        id,
+        existing.platformFeeAmount,
+      );
       await this.auditLog.record(
         {
           sellerId,

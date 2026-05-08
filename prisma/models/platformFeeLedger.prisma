@@ -1,0 +1,29 @@
+enum PlatformFeeLedgerKind {
+  DELIVERY_CHARGE
+  DELIVERY_ADJUSTMENT
+  DELIVERY_REVERSAL
+  SALE_CHARGE
+  SALE_ADJUSTMENT
+  SALE_REVERSAL
+  WHATSAPP_MONTHLY_CHARGE
+  PAYMENT
+}
+
+model PlatformFeeLedgerEntry {
+  id        String             @id @default(uuid())
+  sellerId  String
+  kind      PlatformFeeLedgerKind
+  amount    Decimal            @db.Decimal(12, 2)
+  deliveryId String?
+  saleId     String?
+  platformFeePaymentId String?
+  periodMonth String?
+  dedupeKey String?            @unique
+  note      String?
+  createdAt DateTime           @default(now())
+
+  seller Seller @relation(fields: [sellerId], references: [id])
+
+  @@index([sellerId, createdAt])
+  @@index([sellerId, kind, createdAt])
+}
