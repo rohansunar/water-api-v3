@@ -14,6 +14,7 @@ import { PrismaService } from '../../prisma/services/prisma.service';
 import { AuditLogService } from '../../audit-log/services/audit-log.service';
 import { AuditActor, AuditEvent } from '../../audit-log/audit-log.types';
 import { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
+import { PlatformFeeLedgerService } from '../../platform-fee/services/platform-fee-ledger.service';
 import { DayRange, dayRange, todayRange } from '../../utils/date-range.util';
 import { Period, periodRange } from '../../utils/period-range.util';
 import {
@@ -45,6 +46,7 @@ export class DeliveryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly platformFee: PlatformFeeService,
+    private readonly ledger: PlatformFeeLedgerService,
     private readonly auditLog: AuditLogService,
   ) {}
 
@@ -70,30 +72,42 @@ export class DeliveryService {
       deliveryFeePct,
     );
 
-    const created = await this.prisma.delivery.create({
-      data: {
+    return this.prisma.$transaction(async (tx) => {
+      const created = await tx.delivery.create({
+        data: {
+          sellerId,
+          customerId: customer.id,
+          ...(dto.riderId ? { riderId: dto.riderId } : {}),
+          quantity,
+          emptyReturned,
+          isSkipped,
+          unitPrice,
+          platformFeePct: deliveryFeePct,
+          platformFeeAmount,
+        },
+      });
+
+      await this.ledger.recordDeliveryCharge(
+        tx,
         sellerId,
-        customerId: customer.id,
-        ...(dto.riderId ? { riderId: dto.riderId } : {}),
-        quantity,
-        emptyReturned,
-        isSkipped,
-        unitPrice,
-        platformFeePct: deliveryFeePct,
-        platformFeeAmount,
-      },
-    });
+        created.id,
+        created.platformFeeAmount,
+      );
 
-    await this.auditLog.record({
-      sellerId,
-      entityType: AuditEntityType.DELIVERY,
-      entityId: created.id,
-      action: AuditAction.CREATED,
-      actor,
-      snapshot: deliverySnapshot(created),
-    });
+      await this.auditLog.record(
+        {
+          sellerId,
+          entityType: AuditEntityType.DELIVERY,
+          entityId: created.id,
+          action: AuditAction.CREATED,
+          actor,
+          snapshot: deliverySnapshot(created),
+        },
+        tx,
+      );
 
-    return created;
+      return created;
+    });
   }
 
   async recordBulk(sellerId: string, dto: BulkDeliveryDto, actor: AuditActor) {
@@ -147,6 +161,13 @@ export class DeliveryService {
           },
         });
         rows.push(row);
+
+        await this.ledger.recordDeliveryCharge(
+          tx,
+          sellerId,
+          row.id,
+          row.platformFeeAmount,
+        );
       }
 
       await this.auditLog.recordMany(
@@ -197,6 +218,13 @@ export class DeliveryService {
             ),
           });
           created.push(row);
+
+          await this.ledger.recordDeliveryCharge(
+            tx,
+            sellerId,
+            row.id,
+            row.platformFeeAmount,
+          );
         }
         await this.auditLog.recordMany(
           created.map<AuditEvent>((row) => ({
@@ -275,24 +303,34 @@ export class DeliveryService {
       );
     }
 
-    const updated = await this.prisma.delivery.update({
-      where: { id },
-      data,
-    });
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.delivery.update({
+        where: { id },
+        data,
+      });
 
-    const before = deliverySnapshot(existing);
-    const after = deliverySnapshot(updated);
-    await this.auditLog.record({
-      sellerId,
-      entityType: AuditEntityType.DELIVERY,
-      entityId: updated.id,
-      action: AuditAction.UPDATED,
-      actor,
-      snapshot: after,
-      changes: diffSnapshot(before, after),
-    });
+      if (recomputeFee) {
+        const delta = updated.platformFeeAmount.minus(existing.platformFeeAmount);
+        await this.ledger.adjustDelivery(tx, sellerId, id, delta);
+      }
 
-    return updated;
+      const before = deliverySnapshot(existing);
+      const after = deliverySnapshot(updated);
+      await this.auditLog.record(
+        {
+          sellerId,
+          entityType: AuditEntityType.DELIVERY,
+          entityId: updated.id,
+          action: AuditAction.UPDATED,
+          actor,
+          snapshot: after,
+          changes: diffSnapshot(before, after),
+        },
+        tx,
+      );
+
+      return updated;
+    });
   }
 
   async remove(sellerId: string, id: string, actor: AuditActor) {
@@ -303,6 +341,12 @@ export class DeliveryService {
 
     await this.prisma.$transaction(async (tx) => {
       await tx.delivery.delete({ where: { id } });
+      await this.ledger.reverseDelivery(
+        tx,
+        sellerId,
+        id,
+        existing.platformFeeAmount,
+      );
       await this.auditLog.record(
         {
           sellerId,
