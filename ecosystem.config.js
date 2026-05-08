@@ -8,8 +8,7 @@ module.exports = {
       max_restarts: 10,
       restart_delay: 4000,
       env: {
-        NODE_ENV: 'production',
-        SCHEDULER_DISABLE: 'true' 
+        NODE_ENV: 'development',
       },
       // Logging options
       log_file: './logs/combined.log',
