@@ -17,6 +17,12 @@ export class UpdateProductDto {
   name?: string;
 
   @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  description?: string;
+
+  @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(0)

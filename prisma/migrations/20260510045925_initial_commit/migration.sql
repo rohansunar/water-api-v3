@@ -216,6 +216,7 @@ CREATE TABLE "Product" (
     "sellerId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "price" DECIMAL(10,2) NOT NULL,
+    "images" TEXT[],
     "isActive" BOOLEAN NOT NULL DEFAULT true,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -236,7 +237,7 @@ CREATE TABLE "Rider" (
 );
 
 -- CreateTable
-CREATE TABLE "ProductSale" (
+CREATE TABLE "Sale" (
     "id" TEXT NOT NULL,
     "sellerId" TEXT NOT NULL,
     "customerId" TEXT NOT NULL,
@@ -251,7 +252,7 @@ CREATE TABLE "ProductSale" (
     "platformFeeAmount" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT "ProductSale_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "Sale_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -357,13 +358,13 @@ CREATE INDEX "Product_sellerId_isActive_idx" ON "Product"("sellerId", "isActive"
 CREATE UNIQUE INDEX "Rider_phone_key" ON "Rider"("phone");
 
 -- CreateIndex
-CREATE INDEX "ProductSale_sellerId_date_idx" ON "ProductSale"("sellerId", "date");
+CREATE INDEX "Sale_sellerId_date_idx" ON "Sale"("sellerId", "date");
 
 -- CreateIndex
-CREATE INDEX "ProductSale_customerId_date_idx" ON "ProductSale"("customerId", "date");
+CREATE INDEX "Sale_customerId_date_idx" ON "Sale"("customerId", "date");
 
 -- CreateIndex
-CREATE INDEX "ProductSale_riderId_date_paymentType_idx" ON "ProductSale"("riderId", "date", "paymentType");
+CREATE INDEX "Sale_riderId_date_paymentType_idx" ON "Sale"("riderId", "date", "paymentType");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "Seller_phone_key" ON "Seller"("phone");
@@ -432,13 +433,13 @@ ALTER TABLE "Product" ADD CONSTRAINT "Product_sellerId_fkey" FOREIGN KEY ("selle
 ALTER TABLE "Rider" ADD CONSTRAINT "Rider_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "ProductSale" ADD CONSTRAINT "ProductSale_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "Sale" ADD CONSTRAINT "Sale_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "ProductSale" ADD CONSTRAINT "ProductSale_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "Sale" ADD CONSTRAINT "Sale_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "ProductSale" ADD CONSTRAINT "ProductSale_riderId_fkey" FOREIGN KEY ("riderId") REFERENCES "Rider"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "Sale" ADD CONSTRAINT "Sale_riderId_fkey" FOREIGN KEY ("riderId") REFERENCES "Rider"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "ProductSale" ADD CONSTRAINT "ProductSale_productId_fkey" FOREIGN KEY ("productId") REFERENCES "Product"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "Sale" ADD CONSTRAINT "Sale_productId_fkey" FOREIGN KEY ("productId") REFERENCES "Product"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
