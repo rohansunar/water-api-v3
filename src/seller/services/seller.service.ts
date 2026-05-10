@@ -12,6 +12,9 @@ import { UpdateSellerProfileDto } from '../dto/update-profile.dto';
 
 @Injectable()
 export class SellerService {
+   // Token expiration time in seconds (10 hours)
+    private readonly VENDOR_JWT_EXPIRES_IN = 36000;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly otp: OtpService,
@@ -38,11 +41,13 @@ export class SellerService {
     if (!seller.isActive) throw new UnauthorizedException('Seller is inactive');
 
     const payload: JwtPayload = { sub: seller.id, role: UserRole.SELLER };
-    const accessToken = await this.jwt.signAsync(payload);
+    const token = await this.jwt.signAsync(payload);
 
     return {
-      accessToken,
-      seller: this.toProfile(seller),
+      token,
+      data: this.toProfile(seller),
+      role: UserRole.SELLER,
+      expiresIn: this.VENDOR_JWT_EXPIRES_IN,
     };
   }
 

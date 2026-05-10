@@ -2,7 +2,11 @@ model Product {
   id        String   @id @default(uuid())
   sellerId  String
   name      String
+  description String?
   price     Decimal  @db.Decimal(10, 2)
+  /// Supabase Storage object paths for this product's images.
+  /// Example: "seller/<sellerId>/products/<productId>/<uuid>.jpg"
+  images    String[] 
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
 
