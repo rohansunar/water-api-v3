@@ -31,14 +31,12 @@ export class ProductImageStorageService {
       const ext = this.extFromMimeType(file.mimetype);
       const path = `seller/${input.sellerId}/products/${input.productId}/${randomUUID()}.${ext}`;
 
-      const { error } = await supabase.storage.from(bucket).upload(
-        path,
-        file.buffer,
-        {
+      const { error } = await supabase.storage
+        .from(bucket)
+        .upload(path, file.buffer, {
           contentType: file.mimetype,
           upsert: false,
-        },
-      );
+        });
       if (error) {
         throw new InternalServerErrorException(
           `Failed to upload image: ${error.message}`,

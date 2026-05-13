@@ -76,9 +76,9 @@ export class InvoiceService {
         where: {
           sellerId,
           customerId: invoice.customerId,
-          date: { gte: from, lt: endExclusive },
+          deliveryDate: { gte: from, lt: endExclusive },
         },
-        orderBy: { date: 'asc' },
+        orderBy: { deliveryDate: 'asc' },
       }),
       this.prisma.sale.findMany({
         where: {
@@ -165,7 +165,11 @@ export class InvoiceService {
     const { from, periodTo, endExclusive } = range;
     const [deliveries, sales, prevUnpaid] = await Promise.all([
       this.prisma.delivery.findMany({
-        where: { sellerId, customerId, date: { gte: from, lt: endExclusive } },
+        where: {
+          sellerId,
+          customerId,
+          deliveryDate: { gte: from, lt: endExclusive },
+        },
       }),
       this.prisma.sale.findMany({
         where: {

@@ -69,7 +69,6 @@ export class ProductService {
     productId: string,
     files: Express.Multer.File[],
   ) {
-    console.log("ProductID",productId)
     const product = await this.prisma.product.findFirst({
       where: { id: productId, sellerId },
       select: { id: true, images: true },
@@ -93,7 +92,10 @@ export class ProductService {
     await this.prisma.product.update({
       where: { id: productId },
       data: {
-        images: [...existingImagePaths, ...uploaded.map((img) => img.publicUrl)],
+        images: [
+          ...existingImagePaths,
+          ...uploaded.map((img) => img.publicUrl),
+        ],
       },
     });
 
@@ -141,7 +143,7 @@ export class ProductService {
       }
       if (!item || typeof item !== 'object') continue;
 
-      const path = (item as any).path;
+      const path = item.path;
       if (typeof path !== 'string' || !path) continue;
 
       out.push(path);

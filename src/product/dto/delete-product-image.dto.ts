@@ -5,4 +5,3 @@ export class DeleteProductImageDto {
   @MinLength(1)
   path!: string;
 }
-

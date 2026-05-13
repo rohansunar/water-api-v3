@@ -8,6 +8,26 @@ const prisma = new PrismaClient({
   log: process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
 });
 
+function phoneFrom(base: bigint, offset: bigint): string {
+  return (base + offset).toString();
+}
+
+function mulberry32(seed: number): () => number {
+  return () => {
+    // https://stackoverflow.com/a/47593316
+    let t = (seed += 0x6d2b79f5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function chunk<T>(arr: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+}
+
 async function main() {
   if (!process.env.DATABASE_URL) {
     throw new Error('DATABASE_URL is not set (required to run seed).');
@@ -31,146 +51,213 @@ async function main() {
     },
   });
 
-  const seller = await prisma.seller.upsert({
-    where: { phone: '9832012345' },
-    update: {
-      businessName: 'Demo Water Supplier',
-      ownerName: 'Demo Owner',
-      isActive: true,
-    },
-    create: {
+  const sellers = [
+    {
       phone: '9832012345',
       email: 'demo.seller@example.com',
       businessName: 'Demo Water Supplier',
       ownerName: 'Demo Owner',
       country: 'IN',
-      isActive: true,
     },
-  });
-
-  const products = [
-    { name: 'Stand', price: '150.00' },
-    { name: 'Empty 20 Jar', price: '250.00' },
-    { name: 'Water Tap', price: '30.00' },
+    {
+      phone: '9832012346',
+      email: 'seller01@example.com',
+      businessName: 'AquaFresh Supplies',
+      ownerName: 'Amit Kumar',
+      country: 'IN',
+    },
+    {
+      phone: '9832012347',
+      email: 'seller02@example.com',
+      businessName: 'BlueDrop Water Co.',
+      ownerName: 'Neha Gupta',
+      country: 'IN',
+    },
+    {
+      phone: '9832012348',
+      email: 'seller03@example.com',
+      businessName: 'Crystal Jar Delivery',
+      ownerName: 'Rohit Singh',
+      country: 'IN',
+    },
+    {
+      phone: '9832012349',
+      email: 'seller04@example.com',
+      businessName: 'PureSpring Distributors',
+      ownerName: 'Priya Nair',
+      country: 'IN',
+    },
+    {
+      phone: '9832012350',
+      email: 'seller05@example.com',
+      businessName: 'MountainMist Water',
+      ownerName: 'Sanjay Verma',
+      country: 'IN',
+    },
+    {
+      phone: '9832012351',
+      email: 'seller06@example.com',
+      businessName: 'HydraHome Services',
+      ownerName: 'Ananya Rao',
+      country: 'IN',
+    },
+    {
+      phone: '9832012352',
+      email: 'seller07@example.com',
+      businessName: 'CityClear Water',
+      ownerName: 'Vikram Joshi',
+      country: 'IN',
+    },
+    {
+      phone: '9832012353',
+      email: 'seller08@example.com',
+      businessName: 'JarJet Delivery',
+      ownerName: 'Sneha Kapoor',
+      country: 'IN',
+    },
+    {
+      phone: '9832012354',
+      email: 'seller09@example.com',
+      businessName: 'SilverStream Supplies',
+      ownerName: 'Karan Mehta',
+      country: 'IN',
+    },
   ] as const;
 
-  for (const product of products) {
-    const updated = await prisma.product.updateMany({
-      where: { sellerId: seller.id, name: product.name },
-      data: {
-        price: new Prisma.Decimal(product.price),
+  const sellerProducts = [
+    { name: 'Stand', price: '150.00' },
+    { name: 'Empty 20L Jar', price: '250.00' },
+    { name: 'Water Tap', price: '30.00' },
+    { name: 'Jar Handle', price: '60.00' },
+    { name: 'Jar Cap (Pack of 10)', price: '90.00' },
+    { name: 'Cleaning Brush', price: '120.00' },
+    { name: 'Spout Adapter', price: '45.00' },
+    { name: 'Dispenser Pump', price: '350.00' },
+    { name: 'Wall Mount Bracket', price: '200.00' },
+    { name: 'Leak-Proof Ring', price: '25.00' },
+  ] as const;
+
+  const phoneBase = BigInt('9000000000');
+  const areasPerSeller = 10;
+  const customersPerArea = 300;
+
+  for (let sellerIndex = 0; sellerIndex < sellers.length; sellerIndex++) {
+    const s = sellers[sellerIndex];
+    // eslint-disable-next-line no-console
+    console.log(`[seed] seller ${sellerIndex + 1}/${sellers.length}: ${s.phone} ${s.businessName}`);
+
+    const seller = await prisma.seller.upsert({
+      where: { phone: s.phone },
+      update: {
+        email: s.email,
+        businessName: s.businessName,
+        ownerName: s.ownerName,
+        country: s.country,
+        isActive: true,
+      },
+      create: {
+        phone: s.phone,
+        email: s.email,
+        businessName: s.businessName,
+        ownerName: s.ownerName,
+        country: s.country,
         isActive: true,
       },
     });
-    if (updated.count === 0) {
-      await prisma.product.create({
+
+    for (const product of sellerProducts) {
+      const updated = await prisma.product.updateMany({
+        where: { sellerId: seller.id, name: product.name },
         data: {
-          sellerId: seller.id,
-          name: product.name,
           price: new Prisma.Decimal(product.price),
           isActive: true,
         },
       });
+      if (updated.count === 0) {
+        await prisma.product.create({
+          data: {
+            sellerId: seller.id,
+            name: product.name,
+            price: new Prisma.Decimal(product.price),
+            isActive: true,
+          },
+        });
+      }
     }
-  }
 
-  const customers = [
-    {
-      name: 'Aarav Sharma',
-      phone: '9000000001',
-      address: '12 MG Road, Bengaluru',
-      defaultQuantity: 2,
-      pricePerJar: '30.00',
-      deliveryDayAndAreaName: 'MON',
-      jarBalance: 0,
-      balance: '0.00',
-    },
-    {
-      name: 'Diya Patel',
-      phone: '9000000002',
-      address: '22 Ring Road, Ahmedabad',
-      defaultQuantity: 2,
-      pricePerJar: '30.00',
-      deliveryDayAndAreaName: 'TUE',
-      jarBalance: 0,
-      balance: '0.00',
-    },
-    {
-      name: 'Kabir Singh',
-      phone: '9000000003',
-      address: '5 Civil Lines, Jaipur',
-      defaultQuantity: 3,
-      pricePerJar: '30.00',
-      deliveryDayAndAreaName: 'WED',
-      jarBalance: 0,
-      balance: '0.00',
-    },
-    {
-      name: 'Meera Iyer',
-      phone: '9000000004',
-      address: '7 Anna Nagar, Chennai',
-      defaultQuantity: 1,
-      pricePerJar: '30.00',
-      deliveryDayAndAreaName: 'THU',
-      jarBalance: 0,
-      balance: '0.00',
-    },
-    {
-      name: 'Rahul Verma',
-      phone: '9000000005',
-      address: '19 Park Street, Kolkata',
-      defaultQuantity: 2,
-      pricePerJar: '30.00',
-      deliveryDayAndAreaName: 'FRI',
-      jarBalance: 0,
-      balance: '0.00',
-    },
-  ] as const;
+    for (let areaIndex = 0; areaIndex < areasPerSeller; areaIndex++) {
+      const deliveryDayAndAreaName = `AREA_${String(sellerIndex + 1).padStart(2, '0')}_${String(
+        areaIndex + 1,
+      ).padStart(2, '0')}`;
 
-  for (const customer of customers) {
-    const deliveryDayAndArea = await prisma.deliveryDayAndArea.upsert({
-      where: {
-        sellerId_name: {
-          sellerId: seller.id,
-          name: customer.deliveryDayAndAreaName,
+      const deliveryDayAndArea = await prisma.deliveryDayAndArea.upsert({
+        where: {
+          sellerId_name: {
+            sellerId: seller.id,
+            name: deliveryDayAndAreaName,
+          },
         },
-      },
-      update: { isActive: true },
-      create: {
-        sellerId: seller.id,
-        name: customer.deliveryDayAndAreaName,
-        isActive: true,
-      },
-    });
-
-    const updated = await prisma.customer.updateMany({
-      where: { sellerId: seller.id, phone: customer.phone },
-      data: {
-        name: customer.name,
-        address: customer.address,
-        defaultQuantity: customer.defaultQuantity,
-        pricePerJar: new Prisma.Decimal(customer.pricePerJar),
-        deliveryDayAndAreaId: deliveryDayAndArea.id,
-        jarBalance: customer.jarBalance,
-        balance: new Prisma.Decimal(customer.balance),
-        isActive: true,
-      },
-    });
-    if (updated.count === 0) {
-      await prisma.customer.create({
-        data: {
+        update: { isActive: true },
+        create: {
           sellerId: seller.id,
-          name: customer.name,
-          phone: customer.phone,
-          address: customer.address,
-          defaultQuantity: customer.defaultQuantity,
-          pricePerJar: new Prisma.Decimal(customer.pricePerJar),
-          deliveryDayAndAreaId: deliveryDayAndArea.id,
-          jarBalance: customer.jarBalance,
-          balance: new Prisma.Decimal(customer.balance),
+          name: deliveryDayAndAreaName,
           isActive: true,
         },
       });
+
+      // eslint-disable-next-line no-console
+      console.log(`[seed]   area ${areaIndex + 1}/${areasPerSeller}: ${deliveryDayAndAreaName}`);
+
+      const rnd = mulberry32(1000 + sellerIndex * 100 + areaIndex);
+      const customerPhones: string[] = [];
+      const candidateCustomers: Prisma.CustomerCreateManyInput[] = [];
+
+      for (let i = 0; i < customersPerArea; i++) {
+        const customerNumber = i + 1;
+        // Keep phones deterministic & unique per seller+area+index
+        const phoneOffset = BigInt(sellerIndex * 1_000_000 + areaIndex * 10_000 + customerNumber);
+        const phone = phoneFrom(phoneBase, phoneOffset);
+        customerPhones.push(phone);
+
+        const defaultQuantity = 1 + Math.floor(rnd() * 4); // 1..4
+        const jarBalance = Math.floor(rnd() * 3); // 0..2
+        const balance = new Prisma.Decimal((rnd() * 200).toFixed(2));
+        const pricePerJar = new Prisma.Decimal((28 + rnd() * 6).toFixed(2)); // ~28..34
+
+        candidateCustomers.push({
+          sellerId: seller.id,
+          name: `Customer ${String(customerNumber).padStart(3, '0')} (${deliveryDayAndAreaName})`,
+          phone,
+          address: `House ${customerNumber}, ${deliveryDayAndAreaName}`,
+          defaultQuantity,
+          pricePerJar,
+          deliveryDayAndAreaId: deliveryDayAndArea.id,
+          jarBalance,
+          balance,
+          isActive: true,
+        });
+      }
+
+      // Avoid duplicates without requiring a DB unique constraint:
+      // 1) query existing phones for this seller+area batch
+      // 2) insert only missing records
+      const existing = await prisma.customer.findMany({
+        where: { sellerId: seller.id, phone: { in: customerPhones } },
+        select: { phone: true },
+      });
+      const existingPhones = new Set(existing.map((e) => e.phone));
+      const missing = candidateCustomers.filter((c) => !existingPhones.has(c.phone));
+
+      const batches = chunk(missing, 500);
+      for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
+        const batch = batches[batchIndex];
+        if (batch.length === 0) continue;
+        await prisma.customer.createMany({ data: batch });
+        // eslint-disable-next-line no-console
+        console.log(
+          `[seed]     customers: inserted ${batch.length} (batch ${batchIndex + 1}/${batches.length})`,
+        );
+      }
     }
   }
 
@@ -202,16 +289,22 @@ async function main() {
     });
   }
 
+  const insertedSellers = await prisma.seller.count({
+    where: { phone: { in: sellers.map((s) => s.phone) } },
+  });
+  const insertedAreas = await prisma.deliveryDayAndArea.count({
+    where: { seller: { phone: { in: sellers.map((s) => s.phone) } } },
+  });
   const insertedCustomers = await prisma.customer.count({
-    where: { sellerId: seller.id, phone: { in: customers.map((c) => c.phone) } },
+    where: { seller: { phone: { in: sellers.map((s) => s.phone) } } },
   });
   const insertedProducts = await prisma.product.count({
-    where: { sellerId: seller.id, name: { in: products.map((p) => p.name) } },
+    where: { seller: { phone: { in: sellers.map((s) => s.phone) } } },
   });
 
   // eslint-disable-next-line no-console
   console.log(
-    `Seeded admin=${admin.username}, seller=${seller.phone}, customers=${insertedCustomers}, products=${insertedProducts}, platformFeePct=5%, whatsappFee=1500`,
+    `Seeded admin=${admin.username}, sellers=${insertedSellers}, areas=${insertedAreas}, customers=${insertedCustomers}, products=${insertedProducts}, platformFeePct=5%, whatsappFee=1500`,
   );
 }
 

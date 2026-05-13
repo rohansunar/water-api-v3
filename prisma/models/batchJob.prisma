@@ -1,0 +1,29 @@
+enum BatchJobStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model BatchJob {
+  id                 String         @id @default(uuid())
+  sellerId           String
+  deliveryDate       DateTime       @db.Date
+  status             BatchJobStatus @default(QUEUED)
+
+  totalCustomers     Int            @default(0)
+  processedCustomers Int            @default(0)
+  failedCustomers    Int            @default(0)
+
+  startedAt          DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime       @default(now())
+
+  seller     Seller                   @relation(fields: [sellerId], references: [id])
+  deliveries Delivery[]
+  ledger     PlatformFeeLedgerEntry[]
+
+  @@index([sellerId, deliveryDate])
+  @@index([status])
+}

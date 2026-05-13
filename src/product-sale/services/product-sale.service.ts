@@ -134,7 +134,9 @@ export class ProductSaleService {
       const updated = await tx.sale.update({ where: { id }, data });
 
       if (dto.quantity !== undefined || dto.unitPrice !== undefined) {
-        const delta = updated.platformFeeAmount.minus(existing.platformFeeAmount);
+        const delta = updated.platformFeeAmount.minus(
+          existing.platformFeeAmount,
+        );
         await this.ledger.adjustSale(tx, sellerId, id, delta);
       }
 

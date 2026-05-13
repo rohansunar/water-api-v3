@@ -5,7 +5,7 @@ export interface DeliverySnapshot {
   sellerId: string;
   customerId: string;
   riderId: string | null;
-  date: string;
+  deliveryDate: string;
   quantity: number;
   emptyReturned: number;
   isSkipped: boolean;
@@ -35,7 +35,7 @@ export function deliverySnapshot(d: Delivery): DeliverySnapshot {
     sellerId: d.sellerId,
     customerId: d.customerId,
     riderId: d.riderId,
-    date: d.date.toISOString(),
+    deliveryDate: d.deliveryDate.toISOString().slice(0, 10),
     quantity: d.quantity,
     emptyReturned: d.emptyReturned,
     isSkipped: d.isSkipped,

@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -18,6 +19,7 @@ import { Roles } from '../../auth/decorators/roles.decorator';
 import type { JwtPayload } from '../../auth/auth.types';
 import { CustomerService } from '../services/customer.service';
 import { CreateCustomerDto } from '../dto/create-customer.dto';
+import { ListCustomerQueryDto } from '../dto/list-customer.dto';
 import { UpdateCustomerDto } from '../dto/update-customer.dto';
 
 const MAX_CSV_BYTES = 5 * 1024 * 1024;
@@ -28,8 +30,8 @@ export class CustomerController {
   constructor(private readonly customers: CustomerService) {}
 
   @Get()
-  list(@CurrentUser() user: JwtPayload) {
-    return this.customers.list(user.sub);
+  list(@CurrentUser() user: JwtPayload, @Query() query: ListCustomerQueryDto) {
+    return this.customers.list(user.sub, query);
   }
 
   @Get(':id')
