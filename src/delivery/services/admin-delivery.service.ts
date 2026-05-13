@@ -27,17 +27,18 @@ export class AdminDeliveryService {
     }
     if (query.date) {
       const { dayStart, dayEndExclusive } = dayRange(query.date);
-      where.date = { gte: dayStart, lt: dayEndExclusive };
+      where.deliveryDate = { gte: dayStart, lt: dayEndExclusive };
     } else if (query.from || query.to) {
-      where.date = {};
-      if (query.from) where.date.gte = dayRange(query.from).dayStart;
-      if (query.to) where.date.lt = dayRange(query.to).dayEndExclusive;
+      const range: Prisma.DateTimeFilter = {};
+      if (query.from) range.gte = dayRange(query.from).dayStart;
+      if (query.to) range.lt = dayRange(query.to).dayEndExclusive;
+      where.deliveryDate = range;
     }
 
     const [data, total] = await this.prisma.$transaction([
       this.prisma.delivery.findMany({
         where,
-        orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+        orderBy: [{ deliveryDate: 'desc' }, { createdAt: 'desc' }],
         skip: params.skip,
         take: params.take,
         include: {

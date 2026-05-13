@@ -12,7 +12,7 @@ export class DashboardService {
 
     const [deliveries, sales, payments, jarAgg] = await Promise.all([
       this.prisma.delivery.findMany({
-        where: { sellerId, date: range },
+        where: { sellerId, deliveryDate: range },
       }),
       this.prisma.sale.findMany({
         where: { sellerId, date: range },
@@ -68,20 +68,27 @@ export class DashboardService {
     };
   }
 
-  private resolveRange(q: DashboardQueryDto): Prisma.DateTimeFilter | Date {
+  private resolveRange(q: DashboardQueryDto): Prisma.DateTimeFilter {
+    // Important: `date` columns store timestamps; filtering by an exact midnight Date
+    // (i.e., equality) often returns zero results. Use start-of-day (inclusive) and
+    // next-day start (exclusive) to cover the full day in UTC.
     if (q.date) {
-      return parseDate(q.date);
+      const start = parseDateStartUTC(q.date);
+      return { gte: start, lt: nextDayStartUTC(start) };
     }
+
     if (q.from || q.to) {
       const range: Prisma.DateTimeFilter = {};
-      if (q.from) range.gte = parseDate(q.from);
-      if (q.to) range.lte = parseDate(q.to);
+      if (q.from) range.gte = parseDateStartUTC(q.from);
+      if (q.to) {
+        const toStart = parseDateStartUTC(q.to);
+        range.lt = nextDayStartUTC(toStart);
+      }
       return range;
     }
-    const today = new Date();
-    return new Date(
-      Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()),
-    );
+
+    const todayStart = startOfDayUTC(new Date());
+    return { gte: todayStart, lt: nextDayStartUTC(todayStart) };
   }
 
   private describeRange(q: DashboardQueryDto): string {
@@ -93,11 +100,21 @@ export class DashboardService {
   }
 }
 
-function parseDate(value: string): Date {
+function parseDateStartUTC(value: string): Date {
   const d = new Date(value);
   if (Number.isNaN(d.getTime()))
     throw new BadRequestException(`Invalid date: ${value}`);
+  return startOfDayUTC(d);
+}
+
+function startOfDayUTC(d: Date): Date {
   return new Date(
     Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+  );
+}
+
+function nextDayStartUTC(d: Date): Date {
+  return new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1),
   );
 }

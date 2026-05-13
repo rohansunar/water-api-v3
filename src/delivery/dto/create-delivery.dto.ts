@@ -17,9 +17,6 @@ export class CreateDeliveryDto {
   @IsUUID()
   riderId?: string;
 
-  @IsUUID()
-  deliveryDayAndAreaId!: string;
-
   @IsOptional()
   @Type(() => Number)
   @IsInt()

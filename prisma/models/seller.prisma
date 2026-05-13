@@ -17,8 +17,6 @@ model Seller {
   planType      String       @default("TRIAL")
   expiryDate    DateTime?
 
-  balance       Decimal @map("platformFeeBalance") @default(0.00) @db.Decimal(12, 2)
-
   isActive      Boolean      @default(true)
   lastLogin     DateTime?
   createdAt     DateTime     @default(now())
@@ -36,4 +34,6 @@ model Seller {
   deliveryDaysAndAreas DeliveryDayAndArea[]
   verifiedCollections  CashCollection[] @relation("VerifiedBySeller")
   auditLogs            AuditLog[]
+  wallet               SellerWallet?
+  batchJobs            BatchJob[]
 }

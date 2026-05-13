@@ -55,7 +55,6 @@ export class DeliveryService {
       where: {
         id: dto.customerId,
         sellerId,
-        deliveryDayAndAreaId: dto.deliveryDayAndAreaId,
       },
     });
     if (!customer) throw new NotFoundException('Customer not found');
@@ -190,7 +189,7 @@ export class DeliveryService {
 
   async finishDay(sellerId: string, dto: FinishDayDto, actor: AuditActor) {
     if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
-    const { dayStart, dayEndExclusive } = todayRange();
+    const { dayStart } = todayRange();
     const today = dayStart.toISOString().slice(0, 10);
     const { deliveryFeePct } = await this.platformFee.getActive();
 
@@ -201,7 +200,7 @@ export class DeliveryService {
           isActive: true,
           deliveryDayAndAreaId: dto.deliveryDayAndAreaId,
           deliveries: {
-            none: { date: { gte: dayStart, lt: dayEndExclusive } },
+            none: { deliveryDate: dayStart },
           },
         },
       });
@@ -214,6 +213,7 @@ export class DeliveryService {
               sellerId,
               c,
               deliveryFeePct,
+              dayStart,
               dto.riderId,
             ),
           });
@@ -242,7 +242,7 @@ export class DeliveryService {
       const deliveries = await tx.delivery.findMany({
         where: {
           sellerId,
-          date: { gte: dayStart, lt: dayEndExclusive },
+          deliveryDate: dayStart,
           customer: { deliveryDayAndAreaId: dto.deliveryDayAndAreaId },
         },
         select: { quantity: true, emptyReturned: true, isSkipped: true },
@@ -310,7 +310,9 @@ export class DeliveryService {
       });
 
       if (recomputeFee) {
-        const delta = updated.platformFeeAmount.minus(existing.platformFeeAmount);
+        const delta = updated.platformFeeAmount.minus(
+          existing.platformFeeAmount,
+        );
         await this.ledger.adjustDelivery(tx, sellerId, id, delta);
       }
 
@@ -369,11 +371,12 @@ export class DeliveryService {
     if (q.riderId) where.riderId = q.riderId;
 
     const range = this.resolveDateFilter(q);
-    if (range) where.date = { gte: range.dayStart, lt: range.dayEndExclusive };
+    if (range)
+      where.deliveryDate = { gte: range.dayStart, lt: range.dayEndExclusive };
 
     return this.prisma.delivery.findMany({
       where,
-      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      orderBy: [{ deliveryDate: 'desc' }, { createdAt: 'desc' }],
       take: 500,
     });
   }
@@ -387,7 +390,8 @@ export class DeliveryService {
     }
 
     const range = this.resolveDateFilter(q);
-    if (range) where.date = { gte: range.dayStart, lt: range.dayEndExclusive };
+    if (range)
+      where.deliveryDate = { gte: range.dayStart, lt: range.dayEndExclusive };
 
     const deliveries = await this.prisma.delivery.findMany({
       where,
@@ -456,6 +460,7 @@ export class DeliveryService {
     sellerId: string,
     customer: Customer,
     deliveryFeePct: Prisma.Decimal,
+    deliveryDate: Date,
     riderId?: string,
   ): Prisma.DeliveryUncheckedCreateInput {
     const platformFeeAmount = this.platformFee.feeFor(
@@ -466,6 +471,7 @@ export class DeliveryService {
       sellerId,
       customerId: customer.id,
       ...(riderId ? { riderId } : {}),
+      deliveryDate,
       quantity: customer.defaultQuantity,
       emptyReturned: customer.defaultQuantity,
       isSkipped: false,

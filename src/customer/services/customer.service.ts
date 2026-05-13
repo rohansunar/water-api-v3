@@ -7,7 +7,13 @@ import {
 import { Prisma } from '@prisma/client';
 import { parse } from 'csv-parse/sync';
 import { PrismaService } from '../../prisma/services/prisma.service';
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  resolvePagination,
+} from '../../utils/pagination.util';
 import { CreateCustomerDto } from '../dto/create-customer.dto';
+import { ListCustomerQueryDto } from '../dto/list-customer.dto';
 import { UpdateCustomerDto } from '../dto/update-customer.dto';
 
 const CSV_COLUMNS = [
@@ -43,15 +49,79 @@ export class CustomerService {
     });
   }
 
-  async list(sellerId: string) {
-    return this.prisma.customer.findMany({
-      where: { sellerId, isActive: true },
-      orderBy: [
-        { deliveryDayAndArea: { name: 'asc' } },
-        { routeOrder: 'asc' },
-        { name: 'asc' },
-      ],
-    });
+  async list(sellerId: string, query: ListCustomerQueryDto = {}) {
+    const limit = Math.min(
+      query.limit && query.limit > 0 ? query.limit : DEFAULT_PAGE_SIZE,
+      MAX_PAGE_SIZE,
+    );
+    // `skip` is treated as a 1-based page number (legacy behavior expected by clients):
+    // - skip=1 => first page
+    // - skip=150 with limit=20 => rows 2981-3000 (0-based offset 2980)
+    // - skip=151 => no data, hasMore=false (for total=3000)
+    const page = query.skip && query.skip > 0 ? query.skip : 1;
+    const params = resolvePagination({ page, pageSize: limit });
+
+    const where: Prisma.CustomerWhereInput = {
+      sellerId,
+      isActive: query.isActive ?? true
+    };
+
+    if (query.deliveryDayAndAreaId) {
+      where.deliveryDayAndAreaId = query.deliveryDayAndAreaId;
+    }
+
+    const search = query.search?.trim();
+    if (search) {
+      where.OR = [
+        { name: { contains: search, mode: 'insensitive' } },
+        { nameLocal: { contains: search, mode: 'insensitive' } },
+        { phone: { contains: search, mode: 'insensitive' } },
+      ];
+    }
+
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.customer.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: params.skip,
+        take: params.take,
+        select: {
+          id: true,
+          sellerId: true,
+          name: true,
+          nameLocal: true,
+          phone: true,
+          defaultQuantity: true,
+          pricePerJar: true,
+          jarBalance: true,
+          balance: true,
+          createdAt:true,
+          deliveryDayAndArea: { select: { name: true } },
+        },
+      }),
+      this.prisma.customer.count({ where }),
+    ]);
+
+    return {
+      data: data.map((c) => ({
+        id: c.id,
+        sellerId: c.sellerId,
+        name: c.name,
+        nameLocal: c.nameLocal,
+        phone: c.phone,
+        defaultQuantity: c.defaultQuantity,
+        pricePerJar: c.pricePerJar,
+        jarBalance: c.jarBalance,
+        balance: c.balance,
+        createdAt:c.createdAt,
+        deliveryDayAndAreaName: c.deliveryDayAndArea?.name ?? null,
+      })),
+      // Preserve response shape: `skip` remains the requested page number.
+      skip: query.skip && query.skip > 0 ? query.skip : 0,
+      limit: params.pageSize,
+      total,
+      hasMore: params.skip + data.length < total,
+    };
   }
 
   async getOne(sellerId: string, id: string) {

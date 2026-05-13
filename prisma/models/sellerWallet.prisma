@@ -1,0 +1,7 @@
+model SellerWallet {
+  sellerId  String   @id
+  balance   Decimal  @default(0.00) @db.Decimal(14, 2)
+  updatedAt DateTime @updatedAt
+
+  seller Seller @relation(fields: [sellerId], references: [id])
+}

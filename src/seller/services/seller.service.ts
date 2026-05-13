@@ -12,8 +12,8 @@ import { UpdateSellerProfileDto } from '../dto/update-profile.dto';
 
 @Injectable()
 export class SellerService {
-   // Token expiration time in seconds (10 hours)
-    private readonly VENDOR_JWT_EXPIRES_IN = 36000;
+  // Token expiration time in seconds (10 hours)
+  private readonly VENDOR_JWT_EXPIRES_IN = 36000;
 
   constructor(
     private readonly prisma: PrismaService,

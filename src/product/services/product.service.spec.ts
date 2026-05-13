@@ -49,7 +49,9 @@ describe('ProductService', () => {
         ],
       });
 
-      const files = [{ mimetype: 'image/jpeg', buffer: Buffer.from('x') }] as any;
+      const files = [
+        { mimetype: 'image/jpeg', buffer: Buffer.from('x') },
+      ] as any;
       await expect(
         sut.uploadImages('seller-1', 'product-1', files),
       ).rejects.toBeInstanceOf(BadRequestException);
@@ -70,7 +72,9 @@ describe('ProductService', () => {
 
       (prisma.product.update as jest.Mock).mockResolvedValue({ id: 'p1' });
 
-      const files = [{ mimetype: 'image/jpeg', buffer: Buffer.from('x') }] as any;
+      const files = [
+        { mimetype: 'image/jpeg', buffer: Buffer.from('x') },
+      ] as any;
       const res = await sut.uploadImages('seller-1', 'product-1', files);
 
       expect(productImageStorage.uploadProductImages).toHaveBeenCalledWith({
@@ -163,7 +167,9 @@ describe('ProductService', () => {
       ]);
       (prisma.product.update as jest.Mock).mockResolvedValue({ id: 'p1' });
 
-      const files = [{ mimetype: 'image/jpeg', buffer: Buffer.from('x') }] as any;
+      const files = [
+        { mimetype: 'image/jpeg', buffer: Buffer.from('x') },
+      ] as any;
       await sut.uploadImages('seller-1', 'product-1', files);
 
       expect(prisma.product.update).toHaveBeenCalledWith({

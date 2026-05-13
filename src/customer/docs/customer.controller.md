@@ -15,31 +15,41 @@ Role required: `SELLER`
 ### GET `/seller/customers`
 List the seller's active customers, ordered for route delivery.
 
+**Query parameters**
+- `isActive` (boolean, optional) — defaults to `true`.
+- `search` (string, optional, ≤100 chars) — case-insensitive match against `name`, `nameLocal`, `phone`.
+- `deliveryDayAndAreaId` (UUID, optional) — return only customers assigned to this delivery day-and-area. The value must belong to the authenticated seller; otherwise the response is an empty list (tenant isolation).
+- `limit` (int, optional) — page size, capped at `MAX_PAGE_SIZE`.
+- `skip` (int, optional) — 1-based page number (e.g. `skip=2` with `limit=20` returns rows 21-40).
+
 **Request**
 ```http
-GET /seller/customers
+GET /seller/customers?deliveryDayAndAreaId=5b22aaaa-bbbb-cccc-dddd-eeeeffff0000
 Authorization: Bearer <SELLER_JWT>
 ```
 
 **Response 200**
 ```json
-[
-  {
-    "id": "9a1d...",
-    "sellerId": "1d5d...",
-    "name": "Ravi Kumar",
-    "nameLocal": "रवि कुमार",
-    "phone": "+919812345678",
-    "address": "Plot 12, Sector 7",
-    "defaultQuantity": 2,
-    "pricePerJar": "30.00",
-    "deliveryDayAndAreaId": "5b22...",
-    "routeOrder": 4,
-    "jarBalance": 0,
-    "balance": "0.00",
-    "isActive": true
-  }
-]
+{
+  "data": [
+    {
+      "id": "9a1d...",
+      "sellerId": "1d5d...",
+      "name": "Ravi Kumar",
+      "nameLocal": "रवि कुमार",
+      "phone": "+919812345678",
+      "defaultQuantity": 2,
+      "pricePerJar": "30.00",
+      "jarBalance": 0,
+      "balance": "0.00",
+      "deliveryDayAndAreaName": "Mon - Sector 7"
+    }
+  ],
+  "skip": 0,
+  "limit": 20,
+  "total": 1,
+  "hasMore": false
+}
 ```
 
 ---

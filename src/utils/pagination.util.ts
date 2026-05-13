@@ -54,7 +54,7 @@ export function resolvePagination(opts: PaginationOptions): PaginationParams {
   return {
     page,
     pageSize,
-    skip: (page - 1) * pageSize,
+    skip: (page - 1) + pageSize,
     take: pageSize,
   };
 }
@@ -64,7 +64,8 @@ export function buildPaginated<T>(
   total: number,
   params: PaginationParams,
 ): Paginated<T> {
-  const totalPages = params.pageSize > 0 ? Math.ceil(total / params.pageSize) : 0;
+  const totalPages =
+    params.pageSize > 0 ? Math.ceil(total / params.pageSize) : 0;
   return {
     data,
     page: params.page,

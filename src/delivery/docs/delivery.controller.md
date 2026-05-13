@@ -94,7 +94,6 @@ Content-Type: application/json
 
 {
   "customerId": "9a1d...",
-  "deliveryDayAndAreaId": "5b22...",
   "riderId": "f4e8...",
   "quantity": 3,
   "emptyReturned": 2,

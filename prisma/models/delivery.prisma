@@ -3,7 +3,8 @@ model Delivery {
   sellerId          String
   customerId        String
   riderId           String?
-  date              DateTime @default(now())
+  batchJobId        String?
+  deliveryDate      DateTime @default(now()) @db.Date
   quantity          Int
   emptyReturned     Int      @default(0)
   isSkipped         Boolean  @default(false)
@@ -12,11 +13,13 @@ model Delivery {
   platformFeeAmount Decimal  @default(0.00) @db.Decimal(10, 2)
   createdAt         DateTime @default(now())
 
-  seller   Seller   @relation(fields: [sellerId], references: [id])
-  customer Customer @relation(fields: [customerId], references: [id])
-  rider    Rider?   @relation(fields: [riderId], references: [id])
+  seller   Seller    @relation(fields: [sellerId], references: [id])
+  customer Customer  @relation(fields: [customerId], references: [id])
+  rider    Rider?    @relation(fields: [riderId], references: [id])
+  batchJob BatchJob? @relation(fields: [batchJobId], references: [id])
 
-  @@index([customerId, date])
-  @@index([sellerId, date])
-  @@index([riderId, date])
+  @@unique([customerId, deliveryDate])
+  @@index([sellerId, deliveryDate])
+  @@index([riderId, deliveryDate])
+  @@index([batchJobId])
 }
