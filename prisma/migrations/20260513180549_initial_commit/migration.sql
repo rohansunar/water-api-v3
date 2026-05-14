@@ -8,6 +8,12 @@ CREATE TYPE "AuditAction" AS ENUM ('CREATED', 'UPDATED', 'DELETED');
 CREATE TYPE "AuditActorRole" AS ENUM ('SELLER', 'ADMIN');
 
 -- CreateEnum
+CREATE TYPE "BatchJobStatus" AS ENUM ('QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED');
+
+-- CreateEnum
+CREATE TYPE "BatchJobType" AS ENUM ('FINISH_DAY');
+
+-- CreateEnum
 CREATE TYPE "UserRole" AS ENUM ('SELLER', 'RIDER');
 
 -- CreateEnum
@@ -49,6 +55,30 @@ CREATE TABLE "AuditLog" (
 );
 
 -- CreateTable
+CREATE TABLE "BatchJob" (
+    "id" TEXT NOT NULL,
+    "sellerId" TEXT NOT NULL,
+    "deliveryDate" DATE NOT NULL,
+    "type" "BatchJobType" NOT NULL DEFAULT 'FINISH_DAY',
+    "status" "BatchJobStatus" NOT NULL DEFAULT 'QUEUED',
+    "deliveryFeePct" DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+    "deliveryDayAndAreaId" TEXT,
+    "riderId" TEXT,
+    "actorRole" "AuditActorRole" NOT NULL,
+    "actorId" TEXT NOT NULL,
+    "totalCustomers" INTEGER NOT NULL DEFAULT 0,
+    "processedCustomers" INTEGER NOT NULL DEFAULT 0,
+    "failedCustomers" INTEGER NOT NULL DEFAULT 0,
+    "idempotencyKey" TEXT,
+    "lastError" TEXT,
+    "startedAt" TIMESTAMP(3),
+    "completedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "BatchJob_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "CashCollection" (
     "id" TEXT NOT NULL,
     "sellerId" TEXT NOT NULL,
@@ -77,7 +107,7 @@ CREATE TABLE "Customer" (
     "lng" DECIMAL(11,8),
     "defaultQuantity" INTEGER NOT NULL DEFAULT 2,
     "pricePerJar" DECIMAL(10,2) NOT NULL DEFAULT 30.00,
-    "deliveryDayId" TEXT,
+    "deliveryDayAndAreaId" TEXT,
     "routeOrder" INTEGER,
     "jarBalance" INTEGER NOT NULL DEFAULT 0,
     "balance" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
@@ -93,7 +123,8 @@ CREATE TABLE "Delivery" (
     "sellerId" TEXT NOT NULL,
     "customerId" TEXT NOT NULL,
     "riderId" TEXT,
-    "date" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "batchJobId" TEXT,
+    "deliveryDate" DATE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "quantity" INTEGER NOT NULL,
     "emptyReturned" INTEGER NOT NULL DEFAULT 0,
     "isSkipped" BOOLEAN NOT NULL DEFAULT false,
@@ -184,10 +215,13 @@ CREATE TABLE "PlatformFeeLedgerEntry" (
     "id" TEXT NOT NULL,
     "sellerId" TEXT NOT NULL,
     "kind" "PlatformFeeLedgerKind" NOT NULL,
-    "amount" DECIMAL(12,2) NOT NULL,
+    "amount" DECIMAL(14,2) NOT NULL,
+    "balanceBefore" DECIMAL(14,2),
+    "balanceAfter" DECIMAL(14,2),
     "deliveryId" TEXT,
     "saleId" TEXT,
     "platformFeePaymentId" TEXT,
+    "batchJobId" TEXT,
     "periodMonth" TEXT,
     "dedupeKey" TEXT,
     "note" TEXT,
@@ -215,6 +249,7 @@ CREATE TABLE "Product" (
     "id" TEXT NOT NULL,
     "sellerId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
+    "description" TEXT,
     "price" DECIMAL(10,2) NOT NULL,
     "images" TEXT[],
     "isActive" BOOLEAN NOT NULL DEFAULT true,
@@ -271,12 +306,20 @@ CREATE TABLE "Seller" (
     "country" TEXT,
     "planType" TEXT NOT NULL DEFAULT 'TRIAL',
     "expiryDate" TIMESTAMP(3),
-    "platformFeeBalance" DECIMAL(12,2) NOT NULL DEFAULT 0.00,
     "isActive" BOOLEAN NOT NULL DEFAULT true,
     "lastLogin" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "Seller_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "SellerWallet" (
+    "sellerId" TEXT NOT NULL,
+    "balance" DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "SellerWallet_pkey" PRIMARY KEY ("sellerId")
 );
 
 -- CreateIndex
@@ -295,25 +338,52 @@ CREATE INDEX "AuditLog_sellerId_entityType_createdAt_idx" ON "AuditLog"("sellerI
 CREATE INDEX "AuditLog_entityType_entityId_idx" ON "AuditLog"("entityType", "entityId");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "BatchJob_idempotencyKey_key" ON "BatchJob"("idempotencyKey");
+
+-- CreateIndex
+CREATE INDEX "BatchJob_sellerId_deliveryDate_idx" ON "BatchJob"("sellerId", "deliveryDate");
+
+-- CreateIndex
+CREATE INDEX "BatchJob_status_idx" ON "BatchJob"("status");
+
+-- CreateIndex
+CREATE INDEX "BatchJob_sellerId_status_idx" ON "BatchJob"("sellerId", "status");
+
+-- CreateIndex
 CREATE INDEX "CashCollection_sellerId_date_idx" ON "CashCollection"("sellerId", "date");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "CashCollection_riderId_date_key" ON "CashCollection"("riderId", "date");
 
 -- CreateIndex
-CREATE INDEX "Customer_sellerId_deliveryDayId_routeOrder_idx" ON "Customer"("sellerId", "deliveryDayId", "routeOrder");
+CREATE INDEX "Customer_sellerId_deliveryDayAndAreaId_routeOrder_idx" ON "Customer"("sellerId", "deliveryDayAndAreaId", "routeOrder");
+
+-- CreateIndex
+CREATE INDEX "Customer_sellerId_isActive_idx" ON "Customer"("sellerId", "isActive");
+
+-- CreateIndex
+CREATE INDEX "Customer_sellerId_phone_idx" ON "Customer"("sellerId", "phone");
+
+-- CreateIndex
+CREATE INDEX "Customer_sellerId_name_idx" ON "Customer"("sellerId", "name");
+
+-- CreateIndex
+CREATE INDEX "Customer_sellerId_nameLocal_idx" ON "Customer"("sellerId", "nameLocal");
 
 -- CreateIndex
 CREATE INDEX "Customer_riderId_idx" ON "Customer"("riderId");
 
 -- CreateIndex
-CREATE INDEX "Delivery_customerId_date_idx" ON "Delivery"("customerId", "date");
+CREATE INDEX "Delivery_sellerId_deliveryDate_idx" ON "Delivery"("sellerId", "deliveryDate");
 
 -- CreateIndex
-CREATE INDEX "Delivery_sellerId_date_idx" ON "Delivery"("sellerId", "date");
+CREATE INDEX "Delivery_riderId_deliveryDate_idx" ON "Delivery"("riderId", "deliveryDate");
 
 -- CreateIndex
-CREATE INDEX "Delivery_riderId_date_idx" ON "Delivery"("riderId", "date");
+CREATE INDEX "Delivery_batchJobId_idx" ON "Delivery"("batchJobId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Delivery_customerId_deliveryDate_key" ON "Delivery"("customerId", "deliveryDate");
 
 -- CreateIndex
 CREATE INDEX "DeliveryDayAndArea_sellerId_isActive_idx" ON "DeliveryDayAndArea"("sellerId", "isActive");
@@ -349,6 +419,12 @@ CREATE INDEX "PlatformFeeLedgerEntry_sellerId_createdAt_idx" ON "PlatformFeeLedg
 CREATE INDEX "PlatformFeeLedgerEntry_sellerId_kind_createdAt_idx" ON "PlatformFeeLedgerEntry"("sellerId", "kind", "createdAt");
 
 -- CreateIndex
+CREATE INDEX "PlatformFeeLedgerEntry_deliveryId_idx" ON "PlatformFeeLedgerEntry"("deliveryId");
+
+-- CreateIndex
+CREATE INDEX "PlatformFeeLedgerEntry_batchJobId_idx" ON "PlatformFeeLedgerEntry"("batchJobId");
+
+-- CreateIndex
 CREATE INDEX "PlatformFeePayment_sellerId_paymentDate_idx" ON "PlatformFeePayment"("sellerId", "paymentDate");
 
 -- CreateIndex
@@ -376,6 +452,9 @@ CREATE UNIQUE INDEX "Seller_email_key" ON "Seller"("email");
 ALTER TABLE "AuditLog" ADD CONSTRAINT "AuditLog_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "BatchJob" ADD CONSTRAINT "BatchJob_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "CashCollection" ADD CONSTRAINT "CashCollection_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -391,7 +470,7 @@ ALTER TABLE "Customer" ADD CONSTRAINT "Customer_sellerId_fkey" FOREIGN KEY ("sel
 ALTER TABLE "Customer" ADD CONSTRAINT "Customer_riderId_fkey" FOREIGN KEY ("riderId") REFERENCES "Rider"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "Customer" ADD CONSTRAINT "Customer_deliveryDayId_fkey" FOREIGN KEY ("deliveryDayId") REFERENCES "DeliveryDayAndArea"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "Customer" ADD CONSTRAINT "Customer_deliveryDayAndAreaId_fkey" FOREIGN KEY ("deliveryDayAndAreaId") REFERENCES "DeliveryDayAndArea"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Delivery" ADD CONSTRAINT "Delivery_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -401,6 +480,9 @@ ALTER TABLE "Delivery" ADD CONSTRAINT "Delivery_customerId_fkey" FOREIGN KEY ("c
 
 -- AddForeignKey
 ALTER TABLE "Delivery" ADD CONSTRAINT "Delivery_riderId_fkey" FOREIGN KEY ("riderId") REFERENCES "Rider"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Delivery" ADD CONSTRAINT "Delivery_batchJobId_fkey" FOREIGN KEY ("batchJobId") REFERENCES "BatchJob"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "DeliveryDayAndArea" ADD CONSTRAINT "DeliveryDayAndArea_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -424,6 +506,9 @@ ALTER TABLE "Payment" ADD CONSTRAINT "Payment_invoiceId_fkey" FOREIGN KEY ("invo
 ALTER TABLE "PlatformFeeLedgerEntry" ADD CONSTRAINT "PlatformFeeLedgerEntry_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "PlatformFeeLedgerEntry" ADD CONSTRAINT "PlatformFeeLedgerEntry_batchJobId_fkey" FOREIGN KEY ("batchJobId") REFERENCES "BatchJob"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "PlatformFeePayment" ADD CONSTRAINT "PlatformFeePayment_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -443,3 +528,6 @@ ALTER TABLE "Sale" ADD CONSTRAINT "Sale_riderId_fkey" FOREIGN KEY ("riderId") RE
 
 -- AddForeignKey
 ALTER TABLE "Sale" ADD CONSTRAINT "Sale_productId_fkey" FOREIGN KEY ("productId") REFERENCES "Product"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "SellerWallet" ADD CONSTRAINT "SellerWallet_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

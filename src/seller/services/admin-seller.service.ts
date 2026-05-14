@@ -31,11 +31,11 @@ export class AdminSellerService {
         where,
         orderBy: [{ createdAt: 'desc' }],
         skip: params.skip,
-        take: params.take,
+        take: params.limit,
       }),
       this.prisma.seller.count({ where }),
     ]);
 
-    return buildPaginated(data, total, params);
+    return buildPaginated(data, total, query);
   }
 }

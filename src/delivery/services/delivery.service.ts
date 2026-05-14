@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -51,6 +52,9 @@ export class DeliveryService {
   ) {}
 
   async record(sellerId: string, dto: CreateDeliveryDto, actor: AuditActor) {
+    const { dayStart } = todayRange();
+    const deliveryDateIso = dayStart.toISOString().slice(0, 10);
+
     const customer = await this.prisma.customer.findFirst({
       where: {
         id: dto.customerId,
@@ -60,6 +64,16 @@ export class DeliveryService {
     if (!customer) throw new NotFoundException('Customer not found');
 
     if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
+
+    const existing = await this.prisma.delivery.findFirst({
+      where: { sellerId, customerId: customer.id, deliveryDate: dayStart },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ConflictException(
+        `Delivery already recorded for ${deliveryDateIso}.`,
+      );
+    }
 
     const unitPrice = new Prisma.Decimal(dto.unitPrice ?? customer.pricePerJar);
     const isSkipped = dto.isSkipped ?? false;
@@ -72,19 +86,30 @@ export class DeliveryService {
     );
 
     return this.prisma.$transaction(async (tx) => {
-      const created = await tx.delivery.create({
-        data: {
-          sellerId,
-          customerId: customer.id,
-          ...(dto.riderId ? { riderId: dto.riderId } : {}),
-          quantity,
-          emptyReturned,
-          isSkipped,
-          unitPrice,
-          platformFeePct: deliveryFeePct,
-          platformFeeAmount,
-        },
-      });
+      let created: Delivery;
+      try {
+        created = await tx.delivery.create({
+          data: {
+            sellerId,
+            customerId: customer.id,
+            ...(dto.riderId ? { riderId: dto.riderId } : {}),
+            deliveryDate: dayStart,
+            quantity,
+            emptyReturned,
+            isSkipped,
+            unitPrice,
+            platformFeePct: deliveryFeePct,
+            platformFeeAmount,
+          },
+        });
+      } catch (err) {
+        if ((err as { code?: string } | null)?.code === 'P2002') {
+          throw new BadRequestException(
+            `Delivery already recorded for ${deliveryDateIso}. You can update the existing delivery instead.`,
+          );
+        }
+        throw err;
+      }
 
       await this.ledger.recordDeliveryCharge(
         tx,
@@ -113,6 +138,38 @@ export class DeliveryService {
     if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
 
     const customerIds = [...new Set(dto.items.map((i) => i.customerId))];
+    const countsByCustomerId = dto.items.reduce<Map<string, number>>((m, i) => {
+      m.set(i.customerId, (m.get(i.customerId) ?? 0) + 1);
+      return m;
+    }, new Map());
+    const duplicateCustomerIds = [...countsByCustomerId.entries()]
+      .filter(([, count]) => count > 1)
+      .map(([customerId]) => customerId);
+    if (duplicateCustomerIds.length > 0) {
+      throw new BadRequestException(
+        `Duplicate customerId(s) in request: ${duplicateCustomerIds.join(', ')}`,
+      );
+    }
+
+    const { dayStart } = todayRange();
+    const deliveryDateIso = dayStart.toISOString().slice(0, 10);
+    const alreadyRecorded = await this.prisma.delivery.findMany({
+      where: {
+        sellerId,
+        customerId: { in: customerIds },
+        deliveryDate: dayStart,
+      },
+      select: { customerId: true },
+    });
+    if (alreadyRecorded.length > 0) {
+      const ids = [...new Set(alreadyRecorded.map((d) => d.customerId))];
+      throw new BadRequestException(
+        `Delivery already recorded for ${deliveryDateIso} for customer(s): ${ids.join(
+          ', ',
+        )}. You can update the existing deliveries instead.`,
+      );
+    }
+
     const customers = await this.prisma.customer.findMany({
       where: {
         sellerId,
@@ -146,19 +203,30 @@ export class DeliveryService {
           deliveryFeePct,
         );
 
-        const row = await tx.delivery.create({
-          data: {
-            sellerId,
-            customerId: customer.id,
-            ...(dto.riderId ? { riderId: dto.riderId } : {}),
-            quantity,
-            emptyReturned: item.emptyReturned ?? quantity,
-            isSkipped,
-            unitPrice,
-            platformFeePct: deliveryFeePct,
-            platformFeeAmount,
-          },
-        });
+        let row: Delivery;
+        try {
+          row = await tx.delivery.create({
+            data: {
+              sellerId,
+              customerId: customer.id,
+              ...(dto.riderId ? { riderId: dto.riderId } : {}),
+              deliveryDate: dayStart,
+              quantity,
+              emptyReturned: item.emptyReturned ?? quantity,
+              isSkipped,
+              unitPrice,
+              platformFeePct: deliveryFeePct,
+              platformFeeAmount,
+            },
+          });
+        } catch (err) {
+          if ((err as { code?: string } | null)?.code === 'P2002') {
+            throw new BadRequestException(
+              `Delivery already recorded for ${deliveryDateIso}. You can update the existing delivery instead.`,
+            );
+          }
+          throw err;
+        }
         rows.push(row);
 
         await this.ledger.recordDeliveryCharge(

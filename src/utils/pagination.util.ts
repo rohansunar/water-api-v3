@@ -16,60 +16,62 @@ export class PaginationQueryDto {
   @Transform(toInt)
   @IsInt()
   @Min(1)
-  page?: number;
+  @Max(MAX_PAGE_SIZE)
+  limit?: number;
 
   @IsOptional()
   @Transform(toInt)
   @IsInt()
-  @Min(1)
-  @Max(MAX_PAGE_SIZE)
-  pageSize?: number;
+  @Min(0)
+  skip?: number;
 }
 
 export interface PaginationOptions {
-  page?: number;
-  pageSize?: number;
+  limit?: number;
+  skip?: number;
 }
 
 export interface PaginationParams {
-  page: number;
-  pageSize: number;
   skip: number;
-  take: number;
+  limit: number;
 }
 
 export interface Paginated<T> {
   data: T[];
-  page: number;
-  pageSize: number;
+  skip: number;
+  limit: number;
   total: number;
   totalPages: number;
 }
 
 export function resolvePagination(opts: PaginationOptions): PaginationParams {
-  const page = opts.page && opts.page > 0 ? opts.page : DEFAULT_PAGE;
-  const requestedSize =
-    opts.pageSize && opts.pageSize > 0 ? opts.pageSize : DEFAULT_PAGE_SIZE;
-  const pageSize = Math.min(requestedSize, MAX_PAGE_SIZE);
+  const skip = opts.skip && opts.skip >= 0 ? Number(opts.skip) : 0;
+
+  const requestedLimit =
+    opts.limit && opts.limit > 0 ? Number(opts.limit) : DEFAULT_PAGE_SIZE;
+
+  const limit = Math.min(requestedLimit, MAX_PAGE_SIZE);
+
   return {
-    page,
-    pageSize,
-    skip: (page - 1) + pageSize,
-    take: pageSize,
+    skip,
+    limit,
   };
 }
 
 export function buildPaginated<T>(
   data: T[],
   total: number,
-  params: PaginationParams,
+  opts: PaginationOptions,
 ): Paginated<T> {
-  const totalPages =
-    params.pageSize > 0 ? Math.ceil(total / params.pageSize) : 0;
+  const skip = opts.skip && opts.skip >= 0 ? opts.skip : 0;
+  const requestedLimit =
+    opts.limit && opts.limit > 0 ? opts.limit : DEFAULT_PAGE_SIZE;
+  const limit = Math.min(requestedLimit, MAX_PAGE_SIZE);
+  const totalPages = limit > 0 ? Math.ceil(total / limit) : 0;
   return {
     data,
-    page: params.page,
-    pageSize: params.pageSize,
+    skip,
+    limit,
     total,
     totalPages,
   };

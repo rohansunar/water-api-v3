@@ -40,7 +40,7 @@ export class AdminDeliveryService {
         where,
         orderBy: [{ deliveryDate: 'desc' }, { createdAt: 'desc' }],
         skip: params.skip,
-        take: params.take,
+        take: params.limit,
         include: {
           customer: {
             select: {
@@ -59,6 +59,6 @@ export class AdminDeliveryService {
       this.prisma.delivery.count({ where }),
     ]);
 
-    return buildPaginated(data, total, params);
+    return buildPaginated(data, total, query);
   }
 }

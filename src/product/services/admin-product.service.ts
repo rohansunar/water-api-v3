@@ -27,7 +27,7 @@ export class AdminProductService {
         where,
         orderBy: [{ createdAt: 'desc' }],
         skip: params.skip,
-        take: params.take,
+        take: params.limit,
         include: {
           seller: {
             select: {
@@ -42,6 +42,6 @@ export class AdminProductService {
       this.prisma.product.count({ where }),
     ]);
 
-    return buildPaginated(data, total, params);
+    return buildPaginated(data, total, query);
   }
 }

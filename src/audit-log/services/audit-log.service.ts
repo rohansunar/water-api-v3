@@ -58,7 +58,7 @@ export class AuditLogService {
         where,
         orderBy: { createdAt: 'desc' },
         skip: params.skip,
-        take: params.take,
+        take: params.limit,
         include: {
           seller: {
             select: { id: true, businessName: true, ownerName: true },
@@ -67,7 +67,7 @@ export class AuditLogService {
       }),
       this.prisma.auditLog.count({ where }),
     ]);
-    return buildPaginated(data, total, params);
+    return buildPaginated(data, total, q);
   }
 
   private commonWhere(q: ListAuditLogQueryDto): Prisma.AuditLogWhereInput {

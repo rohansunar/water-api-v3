@@ -15,11 +15,16 @@ import { PlatformFeeModule } from '../platform-fee/platform-fee.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { ProductModule } from '../product/product.module';
 import { ProductSaleModule } from '../product-sale/product-sale.module';
+import { QueueModule } from '../queue/queue.module';
 import { SellerModule } from '../seller/seller.module';
 
 @Module({
   imports: [
     PrismaModule,
+    // QueueModule is @Global — must be imported once at the root.
+    // It provides BullMQ + Redis to any module that needs async processing
+    // (currently DeliveryModule's finish-day pipeline).
+    QueueModule,
     AuthModule,
     OtpModule,
     AdminModule,
