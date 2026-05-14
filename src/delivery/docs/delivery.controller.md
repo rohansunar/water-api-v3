@@ -132,33 +132,81 @@ Content-Type: application/json
 
 ---
 
-### POST `/seller/deliveries/finish-day`
-Close out the day for a given delivery day-and-area: fill missing default deliveries and return a summary.
+### POST `/seller/deliveries/finish-day` (async, Phase 2)
+Close out the day for a given delivery day-and-area. As of Phase 2 this is an
+**asynchronous** endpoint: it creates a `BatchJob`, enqueues it to BullMQ, and
+returns `202 Accepted` immediately. Use `GET /finish-day/:batchJobId` to poll
+progress.
+
+The legacy synchronous behaviour is still available behind `SYNC_FINISH_DAY=true`
+(env), for one release as a rollout safety net.
 
 **Request**
 ```http
 POST /seller/deliveries/finish-day
 Authorization: Bearer <SELLER_JWT>
 Content-Type: application/json
+Idempotency-Key: 0d7c8e2a-3b41-4c63-9a02-aef10f3f5e21
 
 {
   "deliveryDayAndAreaId": "5b22...",
-  "riderId": "f4e8..."
+  "riderId": "f4e8...",
+  "deliveryDate": "2026-05-13"
 }
 ```
 
-**Response 201**
+- `Idempotency-Key` (recommended): client-supplied UUID. A retry with the same
+  key returns the existing batch job (the response carries `duplicate: true`).
+- `deliveryDate` (optional ISO YYYY-MM-DD): the **business date** the seller is
+  closing. Defaults to server's UTC today. Prefer sending it explicitly to avoid
+  timezone drift around midnight.
+
+**Response 202**
 ```json
 {
-  "date": "2026-05-07",
-  "deliveryDayAndAreaId": "5b22...",
-  "defaultsAdded": 4,
-  "totalCustomers": 12,
-  "skippedCustomers": 1,
-  "totalJarsDelivered": 24,
-  "emptyJarsCollected": 22
+  "batchJobId": "9a1d6...",
+  "status": "QUEUED",
+  "totalCustomers": 5000,
+  "processedCustomers": 0,
+  "failedCustomers": 0,
+  "deliveryDate": "2026-05-13",
+  "duplicate": false
 }
 ```
+
+**Errors**
+- `409 Conflict` — a finish-day batch is already QUEUED/RUNNING for this
+  seller + date + area. Body carries the in-flight `batchJobId`.
+
+---
+
+### GET `/seller/deliveries/finish-day/:batchJobId`
+Poll batch-job progress. Mobile clients should poll every 1–2 seconds until
+`status` is `COMPLETED`, `FAILED`, or `CANCELLED`.
+
+**Request**
+```http
+GET /seller/deliveries/finish-day/9a1d6...
+Authorization: Bearer <SELLER_JWT>
+```
+
+**Response 200**
+```json
+{
+  "batchJobId": "9a1d6...",
+  "status": "RUNNING",
+  "totalCustomers": 5000,
+  "processedCustomers": 2500,
+  "failedCustomers": 0,
+  "deliveryDate": "2026-05-13",
+  "duplicate": false
+}
+```
+
+`status` can be `QUEUED | RUNNING | COMPLETED | FAILED | CANCELLED`.
+
+**Errors**
+- `404 Not Found` — `batchJobId` does not belong to this seller.
 
 ---
 

@@ -7,11 +7,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { parse } from 'csv-parse/sync';
 import { PrismaService } from '../../prisma/services/prisma.service';
-import {
-  DEFAULT_PAGE_SIZE,
-  MAX_PAGE_SIZE,
-  resolvePagination,
-} from '../../utils/pagination.util';
+import { resolvePagination } from '../../utils/pagination.util';
 import { CreateCustomerDto } from '../dto/create-customer.dto';
 import { ListCustomerQueryDto } from '../dto/list-customer.dto';
 import { UpdateCustomerDto } from '../dto/update-customer.dto';
@@ -50,20 +46,11 @@ export class CustomerService {
   }
 
   async list(sellerId: string, query: ListCustomerQueryDto = {}) {
-    const limit = Math.min(
-      query.limit && query.limit > 0 ? query.limit : DEFAULT_PAGE_SIZE,
-      MAX_PAGE_SIZE,
-    );
-    // `skip` is treated as a 1-based page number (legacy behavior expected by clients):
-    // - skip=1 => first page
-    // - skip=150 with limit=20 => rows 2981-3000 (0-based offset 2980)
-    // - skip=151 => no data, hasMore=false (for total=3000)
-    const page = query.skip && query.skip > 0 ? query.skip : 1;
-    const params = resolvePagination({ page, pageSize: limit });
+    const params = resolvePagination({ limit: query.limit, skip: query.skip });
 
     const where: Prisma.CustomerWhereInput = {
       sellerId,
-      isActive: query.isActive ?? true
+      isActive: query.isActive ?? true,
     };
 
     if (query.deliveryDayAndAreaId) {
@@ -84,7 +71,7 @@ export class CustomerService {
         where,
         orderBy: { createdAt: 'desc' },
         skip: params.skip,
-        take: params.take,
+        take: params.limit,
         select: {
           id: true,
           sellerId: true,
@@ -95,7 +82,7 @@ export class CustomerService {
           pricePerJar: true,
           jarBalance: true,
           balance: true,
-          createdAt:true,
+          createdAt: true,
           deliveryDayAndArea: { select: { name: true } },
         },
       }),
@@ -113,12 +100,12 @@ export class CustomerService {
         pricePerJar: c.pricePerJar,
         jarBalance: c.jarBalance,
         balance: c.balance,
-        createdAt:c.createdAt,
+        createdAt: c.createdAt,
         deliveryDayAndAreaName: c.deliveryDayAndArea?.name ?? null,
       })),
       // Preserve response shape: `skip` remains the requested page number.
       skip: query.skip && query.skip > 0 ? query.skip : 0,
-      limit: params.pageSize,
+      limit: params.limit,
       total,
       hasMore: params.skip + data.length < total,
     };

@@ -219,10 +219,10 @@ async function main() {
         const phone = phoneFrom(phoneBase, phoneOffset);
         customerPhones.push(phone);
 
-        const defaultQuantity = 1 + Math.floor(rnd() * 4); // 1..4
+        const defaultQuantity = 1;
         const jarBalance = Math.floor(rnd() * 3); // 0..2
-        const balance = new Prisma.Decimal((rnd() * 200).toFixed(2));
-        const pricePerJar = new Prisma.Decimal((28 + rnd() * 6).toFixed(2)); // ~28..34
+        const balance = new Prisma.Decimal('0.00');
+        const pricePerJar = new Prisma.Decimal('30.00');
 
         candidateCustomers.push({
           sellerId: seller.id,
@@ -247,6 +247,13 @@ async function main() {
       });
       const existingPhones = new Set(existing.map((e) => e.phone));
       const missing = candidateCustomers.filter((c) => !existingPhones.has(c.phone));
+
+      if (existing.length > 0) {
+        await prisma.customer.updateMany({
+          where: { sellerId: seller.id, phone: { in: existing.map((e) => e.phone) } },
+          data: { pricePerJar: new Prisma.Decimal('30.00') },
+        });
+      }
 
       const batches = chunk(missing, 500);
       for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {

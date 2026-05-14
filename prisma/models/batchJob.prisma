@@ -1,3 +1,9 @@
+// BatchJob — durable record of a bulk delivery processing run (Phase 2 of high-scale plan).
+// WHY: HTTP request must return immediately for 5000+ customer finish-day operations.
+// We persist the intent here, queue it to BullMQ, and let workers chunk the work.
+// HOW: API creates a row with QUEUED status; worker flips to RUNNING then COMPLETED/FAILED.
+//      Progress counters update after every chunk so the mobile client can poll.
+
 enum BatchJobStatus {
   QUEUED
   RUNNING
@@ -6,15 +12,39 @@ enum BatchJobStatus {
   CANCELLED
 }
 
+enum BatchJobType {
+  FINISH_DAY
+}
+
 model BatchJob {
   id                 String         @id @default(uuid())
   sellerId           String
+  // Business date the batch targets (NOT createdAt). Sent by client to avoid TZ ambiguity.
   deliveryDate       DateTime       @db.Date
+  // Discriminator for future batch kinds (finish-day today; bulk-import, recompute, etc. later).
+  type               BatchJobType   @default(FINISH_DAY)
   status             BatchJobStatus @default(QUEUED)
+
+  // Snapshot of fee% at job start — prevents mid-batch pricing drift if admin edits fees.
+  deliveryFeePct     Decimal        @default(0.00) @db.Decimal(5, 2)
+
+  // Scope filters carried into the worker so it can re-query without an in-memory customer list.
+  deliveryDayAndAreaId String?
+  riderId              String?
+  // Actor that triggered the job — replayed into audit log rows by the worker.
+  actorRole          AuditActorRole
+  actorId            String
 
   totalCustomers     Int            @default(0)
   processedCustomers Int            @default(0)
   failedCustomers    Int            @default(0)
+
+  // Client-supplied UUID to make POST /finish-day retry-safe.
+  // WHY: mobile networks drop; client retries; without this we'd create duplicate jobs.
+  idempotencyKey     String?        @unique
+
+  // Last error captured by the worker so support can debug FAILED jobs without log diving.
+  lastError          String?
 
   startedAt          DateTime?
   completedAt        DateTime?
@@ -26,4 +56,6 @@ model BatchJob {
 
   @@index([sellerId, deliveryDate])
   @@index([status])
+  // For Phase 3 backpressure check: "is there a QUEUED/RUNNING job for this seller already?".
+  @@index([sellerId, status])
 }

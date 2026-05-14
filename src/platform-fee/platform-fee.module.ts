@@ -6,7 +6,11 @@ import { SellerWalletService } from './services/seller-wallet.service';
 
 @Module({
   controllers: [AdminPlatformFeeController],
-  providers: [PlatformFeeService, PlatformFeeLedgerService, SellerWalletService],
+  providers: [
+    PlatformFeeService,
+    PlatformFeeLedgerService,
+    SellerWalletService,
+  ],
   exports: [PlatformFeeService, PlatformFeeLedgerService, SellerWalletService],
 })
 export class PlatformFeeModule {}
