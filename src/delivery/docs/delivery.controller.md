@@ -25,11 +25,14 @@ Read endpoints (`GET /`) accept the same date-filter family. Resolution order (f
 ## Endpoints
 
 ### GET `/seller/deliveries`
-List deliveries (filterable). Capped at 500 rows.
+List deliveries (filterable, paginated).
+
+Default behaviour (no date filters): returns month-to-date records, i.e. from
+the 1st of the current UTC month through the end of today (UTC).
 
 **Request**
 ```http
-GET /seller/deliveries?period=week&periodOf=2026-05-07&customerId=...&riderId=...
+GET /seller/deliveries?period=week&periodOf=2026-05-07&customerId=...&riderId=...&limit=20&skip=0
 Authorization: Bearer <SELLER_JWT>
 ```
 
@@ -40,20 +43,26 @@ Other examples:
 
 **Response 200**
 ```json
-[
-  {
-    "id": "8f5c3...",
-    "sellerId": "...",
-    "customerId": "...",
-    "riderId": null,
-    "date": "2026-05-07T00:00:00.000Z",
-    "quantity": 2,
-    "emptyReturned": 2,
-    "isSkipped": false,
-    "unitPrice": "30.00",
-    "createdAt": "2026-05-07T08:01:00.000Z"
-  }
-]
+{
+  "data": [
+    {
+      "id": "8f5c3...",
+      "sellerId": "...",
+      "customerId": "...",
+      "riderId": null,
+      "date": "2026-05-07T00:00:00.000Z",
+      "quantity": 2,
+      "emptyReturned": 2,
+      "isSkipped": false,
+      "unitPrice": "30.00",
+      "createdAt": "2026-05-07T08:01:00.000Z"
+    }
+  ],
+  "skip": 0,
+  "limit": 20,
+  "total": 248,
+  "hasMore": true
+}
 ```
 
 ### POST `/seller/deliveries`

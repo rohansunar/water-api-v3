@@ -23,6 +23,7 @@ import {
   todayRange,
 } from '../../utils/date-range.util';
 import { Period, periodRange } from '../../utils/period-range.util';
+import { resolvePagination } from '../../utils/pagination.util';
 import {
   deliverySnapshot,
   diffSnapshot,
@@ -317,20 +318,36 @@ export class DeliveryService {
     return { id, deleted: true };
   }
 
-  list(sellerId: string, q: ListDeliveryQueryDto) {
+  async list(sellerId: string, q: ListDeliveryQueryDto) {
+    // Seller delivery list is optimized for a “month-to-date” default view.
+    // If the client provides no date filter, we return records from the 1st of
+    // the current UTC month through the end of today (UTC). This makes the
+    // mobile home screen useful without requiring query params.
+    const params = resolvePagination({ limit: q.limit, skip: q.skip });
+
     const where: Prisma.DeliveryWhereInput = { sellerId };
     if (q.customerId) where.customerId = q.customerId;
     if (q.riderId) where.riderId = q.riderId;
 
-    const range = this.resolveDateFilter(q);
-    if (range)
-      where.deliveryDate = { gte: range.dayStart, lt: range.dayEndExclusive };
+    const range = this.resolveDateFilter(q) ?? this.monthToTodayRangeUtc();
+    where.deliveryDate = { gte: range.dayStart, lt: range.dayEndExclusive };
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.delivery.findMany({
+        where,
+        orderBy: [{ deliveryDate: 'desc' }, { createdAt: 'desc' }],
+        skip: params.skip,
+        take: params.limit,
+      }),
+      this.prisma.delivery.count({ where }),
+    ]);
 
-    return this.prisma.delivery.findMany({
-      where,
-      orderBy: [{ deliveryDate: 'desc' }, { createdAt: 'desc' }],
-      take: 500,
-    });
+    return {
+      data,
+      skip: q.skip && q.skip > 0 ? q.skip : 0,
+      limit: params.limit,
+      total,
+      hasMore: params.skip + data.length < total,
+    };
   }
 
   private resolveDateFilter(q: DateFilterInput): DayRange | null {
@@ -344,6 +361,14 @@ export class DeliveryService {
       return { dayStart: start, dayEndExclusive: end };
     }
     return null;
+  }
+
+  private monthToTodayRangeUtc(): DayRange {
+    const { dayStart: todayStart, dayEndExclusive } = todayRange();
+    const monthStart = new Date(
+      Date.UTC(todayStart.getUTCFullYear(), todayStart.getUTCMonth(), 1),
+    );
+    return { dayStart: monthStart, dayEndExclusive };
   }
 
   private buildDefaultRow(
