@@ -18,6 +18,9 @@ export class CreateDeliveryDto {
   riderId?: string;
 
   @IsOptional()
+  deliveryDate?: string;
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(0)

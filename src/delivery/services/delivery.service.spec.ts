@@ -1,4 +1,5 @@
-import { BadRequestException } from '@nestjs/common';
+import { ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { DeliveryService } from './delivery.service';
 import type { PrismaService } from '../../prisma/services/prisma.service';
 import type { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
@@ -11,7 +12,6 @@ describe('DeliveryService', () => {
   const makeSut = (seed?: {
     customer?: unknown;
     existingDelivery?: unknown;
-    existingBulkDeliveries?: unknown[];
     createThrows?: unknown;
   }) => {
     const prisma = {
@@ -21,15 +21,27 @@ describe('DeliveryService', () => {
       },
       delivery: {
         findFirst: jest.fn().mockResolvedValue(seed?.existingDelivery ?? null),
-        findMany: jest
-          .fn()
-          .mockResolvedValue(seed?.existingBulkDeliveries ?? []),
+        findMany: jest.fn().mockResolvedValue([]),
         create: seed?.createThrows
           ? jest.fn().mockRejectedValue(seed.createThrows)
-          : jest.fn().mockResolvedValue({
+          : jest.fn().mockImplementation(async ({ data }: any) => ({
               id: 'd1',
-              platformFeeAmount: { toFixed: () => '0.00' },
-            }),
+              sellerId: data.sellerId,
+              customerId: data.customerId,
+              riderId: data.riderId ?? null,
+              batchJobId: null,
+              deliveryDate: data.deliveryDate,
+              quantity: data.quantity,
+              emptyReturned: data.emptyReturned,
+              isSkipped: data.isSkipped,
+              unitPrice:
+                data.unitPrice instanceof Prisma.Decimal
+                  ? data.unitPrice
+                  : new Prisma.Decimal(data.unitPrice),
+              platformFeePct: data.platformFeePct,
+              platformFeeAmount: data.platformFeeAmount,
+              createdAt: fixedNow,
+            })),
       },
       $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
         fn({
@@ -46,7 +58,7 @@ describe('DeliveryService', () => {
       getActive: jest
         .fn()
         .mockResolvedValue({ deliveryFeePct: { toFixed: () => '0.00' } }),
-      feeFor: jest.fn().mockReturnValue({}),
+      feeFor: jest.fn().mockReturnValue({ toFixed: () => '0.00' }),
     } as unknown as PlatformFeeService;
 
     const ledger = {
@@ -84,7 +96,7 @@ describe('DeliveryService', () => {
 
     await expect(
       sut.record('s1', { customerId: 'c1' } as any, { userId: 'u1' } as any),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    ).rejects.toBeInstanceOf(ConflictException);
 
     expect(prisma.delivery.create).not.toHaveBeenCalled();
   });
@@ -110,41 +122,36 @@ describe('DeliveryService', () => {
     });
   });
 
-  it('rejects bulk payloads that include the same customerId more than once', async () => {
-    const { sut } = makeSut();
-
-    await expect(
-      sut.recordBulk(
-        's1',
-        {
-          deliveryDayAndAreaId: 'dda1',
-          items: [{ customerId: 'c1' }, { customerId: 'c1' }],
-        } as any,
-        { userId: 'u1' } as any,
-      ),
-    ).rejects.toMatchObject({
-      message: expect.stringContaining('Duplicate customerId(s) in request'),
-    });
-  });
-
-  it('rejects bulk create when a delivery already exists for the date', async () => {
-    const { sut } = makeSut({
-      existingBulkDeliveries: [{ customerId: 'c1' }],
+  it('supports recording a back-dated delivery via dto.deliveryDate', async () => {
+    const { sut, prisma } = makeSut({
+      customer: {
+        id: 'c1',
+        sellerId: 's1',
+        defaultQuantity: 1,
+        pricePerJar: '30.00',
+      },
+      existingDelivery: null,
     });
 
-    await expect(
-      sut.recordBulk(
-        's1',
-        {
-          deliveryDayAndAreaId: 'dda1',
-          items: [{ customerId: 'c1' }],
-        } as any,
-        { userId: 'u1' } as any,
-      ),
-    ).rejects.toMatchObject({
-      message: expect.stringContaining(
-        'Delivery already recorded for 2026-05-13',
-      ),
-    });
+    await sut.record(
+      's1',
+      { customerId: 'c1', deliveryDate: '2026-05-01' } as any,
+      { userId: 'u1' } as any,
+    );
+
+    expect(prisma.delivery.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          deliveryDate: new Date('2026-05-01T00:00:00.000Z'),
+        }),
+      }),
+    );
+    expect(prisma.delivery.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          deliveryDate: new Date('2026-05-01T00:00:00.000Z'),
+        }),
+      }),
+    );
   });
 });

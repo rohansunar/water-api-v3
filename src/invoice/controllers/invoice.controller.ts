@@ -26,13 +26,14 @@ export class InvoiceController {
     return this.invoices.list(user.sub, q);
   }
 
+  // Returns this customer's invoices for the last 12 months
+  // (no line items; customer trimmed to name only).
   @Get('customer/:customerId')
   getForCustomer(
     @CurrentUser() user: JwtPayload,
     @Param('customerId', ParseUUIDPipe) customerId: string,
-    @Query() q: CustomerInvoiceQueryDto,
   ) {
-    return this.invoices.getForCustomer(user.sub, customerId, q.month);
+    return this.invoices.getForCustomer(user.sub, customerId);
   }
 
   @Get(':id')

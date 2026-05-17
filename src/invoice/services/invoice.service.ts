@@ -31,35 +31,42 @@ export class InvoiceService {
       where: { id, sellerId },
       include: {
         customer: true,
-        payments: { orderBy: { paymentDate: 'desc' } },
+        payments: { orderBy: { createdAt: 'desc' } },
       },
     });
     if (!invoice) throw new NotFoundException('Invoice not found');
     return this.enrichWithLineItems(sellerId, invoice);
   }
 
-  async getForCustomer(sellerId: string, customerId: string, month?: string) {
+  /**
+   * Lists a customer's invoices for the most recent 12 months
+   * (current month inclusive), newest first.
+   *
+   * Unlike `getOne`, this is a lightweight list view: it does NOT
+   * enrich invoices with `lineItems`, and the related customer is
+   * trimmed down to just its `name`.
+   */
+  async getForCustomer(sellerId: string, customerId: string) {
+    // Reject early if the customer isn't owned by this seller.
     const customer = await this.prisma.customer.findFirst({
       where: { id: customerId, sellerId },
+      select: { id: true },
     });
     if (!customer) throw new NotFoundException('Customer not found');
 
-    const targetMonth = month ?? currentMonth();
-    monthRange(targetMonth);
+    // `month` is a `YYYY-MM` string whose lexicographic order matches
+    // its chronological order, so a single `gte` lower bound is enough
+    // to capture the trailing 12-month window.
+    const fromMonth = monthsAgo(11);
 
-    const invoice = await this.prisma.invoice.findFirst({
-      where: { sellerId, customerId, month: targetMonth },
+    return this.prisma.invoice.findMany({
+      where: { sellerId, customerId, month: { gte: fromMonth } },
+      orderBy: { month: 'desc' },
       include: {
-        customer: true,
-        payments: { orderBy: { paymentDate: 'desc' } },
+        customer: { select: { name: true } },
+        payments: { orderBy: { createdAt: 'desc' } },
       },
     });
-    if (!invoice) {
-      throw new NotFoundException(
-        `No invoice for customer in ${targetMonth} — generate it first`,
-      );
-    }
-    return this.enrichWithLineItems(sellerId, invoice);
   }
 
   private async enrichWithLineItems<
@@ -204,6 +211,9 @@ export class InvoiceService {
 
     const totalAmount = jarsTotal.plus(productsTotal).plus(previousBalance);
 
+    // Nothing billable and no carryover → no invoice. The customer's
+    // balance is left untouched (it is already whatever the existing
+    // invoices dictate; there is no new financial event to reflect).
     if (
       deliveries.length === 0 &&
       sales.length === 0 &&
@@ -212,36 +222,92 @@ export class InvoiceService {
       return null;
     }
 
-    return this.prisma.invoice.upsert({
-      where: { customerId_month: { customerId, month } },
-      create: {
-        sellerId,
-        customerId,
-        month,
-        periodFrom: from,
-        periodTo,
-        jarsQuantity,
-        jarsTotal,
-        productsTotal,
-        previousBalance,
-        totalAmount,
-      },
-      update: {
-        periodFrom: from,
-        periodTo,
-        jarsQuantity,
-        jarsTotal,
-        productsTotal,
-        previousBalance,
-        totalAmount,
-      },
-      include: { customer: { select: { id: true, name: true, phone: true } } },
+    // Upsert the invoice and re-sync the customer's running balance in
+    // one transaction so the invoice and `Customer.balance` can never
+    // disagree if a write fails midway.
+    return this.prisma.$transaction(async (tx) => {
+      const invoice = await tx.invoice.upsert({
+        where: { customerId_month: { customerId, month } },
+        create: {
+          sellerId,
+          customerId,
+          month,
+          periodFrom: from,
+          periodTo,
+          jarsQuantity,
+          jarsTotal,
+          productsTotal,
+          previousBalance,
+          totalAmount,
+        },
+        update: {
+          periodFrom: from,
+          periodTo,
+          jarsQuantity,
+          jarsTotal,
+          productsTotal,
+          previousBalance,
+          totalAmount,
+        },
+        include: {
+          customer: { select: { id: true, name: true, phone: true } },
+        },
+      });
+
+      await this.syncCustomerBalance(tx, customerId);
+      return invoice;
+    });
+  }
+
+  /**
+   * Recomputes `Customer.balance` from the customer's most recent
+   * invoice and writes it back.
+   *
+   * WHY only the latest invoice: `buildAndUpsert` rolls every unpaid
+   * earlier invoice into the newest invoice's `previousBalance` (and
+   * therefore its `totalAmount`). So the newest invoice's *outstanding*
+   * (`totalAmount − payments applied to it`) already IS the customer's
+   * full running balance — summing across invoices would double-count
+   * the carried-forward amounts.
+   *
+   * A negative result is intentional and kept: it represents an advance
+   * / credit the customer can spend on future invoices, matching how
+   * over-payments behave in `PaymentService.record`.
+   */
+  private async syncCustomerBalance(
+    tx: Prisma.TransactionClient,
+    customerId: string,
+  ) {
+    const latest = await tx.invoice.findFirst({
+      where: { customerId },
+      orderBy: { month: 'desc' },
+      include: { payments: { select: { amount: true } } },
+    });
+
+    const balance = latest
+      ? latest.payments.reduce(
+          (bal, p) => bal.minus(p.amount),
+          latest.totalAmount,
+        )
+      : new Prisma.Decimal(0);
+
+    await tx.customer.update({
+      where: { id: customerId },
+      data: { balance },
     });
   }
 }
 
 function currentMonth(): string {
-  const d = new Date();
+  return monthsAgo(0);
+}
+
+// `n` months before the current UTC month, as `YYYY-MM`.
+// Anchored to day 1 so day-of-month overflow (e.g. Mar 31 → Feb) can't
+// shift the resulting month.
+function monthsAgo(n: number): string {
+  const now = new Date();
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - n, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
