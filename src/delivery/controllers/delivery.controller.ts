@@ -19,9 +19,7 @@ import type { JwtPayload } from '../../auth/auth.types';
 import { toAuditActor } from '../../audit-log/audit-log.types';
 import { DeliveryService } from '../services/delivery.service';
 import { FinishDayBatchService } from '../services/finish-day-batch.service';
-import { BulkDeliveryDto } from '../dto/bulk-delivery.dto';
 import { CreateDeliveryDto } from '../dto/create-delivery.dto';
-import { DeliverySummaryQueryDto } from '../dto/delivery-summary.dto';
 import { FinishDayDto } from '../dto/finish-day.dto';
 import { ListDeliveryQueryDto } from '../dto/list-delivery.dto';
 import { UpdateDeliveryDto } from '../dto/update-delivery.dto';
@@ -45,22 +43,9 @@ export class DeliveryController {
     return this.deliveries.list(user.sub, q);
   }
 
-  @Get('summary')
-  summary(
-    @CurrentUser() user: JwtPayload,
-    @Query() q: DeliverySummaryQueryDto,
-  ) {
-    return this.deliveries.summary(user.sub, q);
-  }
-
   @Post()
   record(@CurrentUser() user: JwtPayload, @Body() dto: CreateDeliveryDto) {
     return this.deliveries.record(user.sub, dto, toAuditActor(user));
-  }
-
-  @Post('bulk')
-  recordBulk(@CurrentUser() user: JwtPayload, @Body() dto: BulkDeliveryDto) {
-    return this.deliveries.recordBulk(user.sub, dto, toAuditActor(user));
   }
 
   // ASYNC finish-day. Returns 202 Accepted with a batchJobId the client polls.

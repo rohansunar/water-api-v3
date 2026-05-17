@@ -8,6 +8,7 @@ Role required: `SELLER`
 - Invoice line items combine: jar deliveries (`quantity × unitPrice`), `BILL` product sales, and any unpaid `previousBalance` rolled forward from earlier months.
 - `generate` is **idempotent**: it `upsert`s by `(customerId, month)`. Calling it twice in the same month refreshes the totals.
 - `generate` skips a customer when the month has no deliveries, no BILL sales, and no carryover balance — the response reports a `skipped` count.
+- `generate` keeps `Customer.balance` in sync: after upserting an invoice it sets the customer's balance to that customer's **latest** invoice outstanding (`totalAmount − payments applied to it`), transactionally with the upsert. Only the latest invoice is used because earlier unpaid invoices are already rolled into its `previousBalance` (summing all invoices would double-count). A negative balance is a credit carried forward. Skipped customers keep their existing balance.
 - `paidAt` is set on an invoice when its linked payments cover the full `totalAmount` (handled in `PaymentService`, not here).
 - Read endpoints enrich the invoice with `lineItems` and computed `paidTotal` / `outstanding` strings (formatted to 2 decimals).
 
@@ -56,7 +57,7 @@ Fetch one invoice with line items, paid total, and outstanding amount.
   "totalAmount": "2040.00",
   "customer": { "id": "9a1d...", "name": "Ravi Kumar", "phone": "+919812345678" },
   "payments": [
-    { "id": "pay1...", "amount": "500.00", "paymentDate": "2026-04-15", "note": "partial" }
+    { "id": "pay1...", "amount": "500.00", "method": "UPI", "transactionId": "UPI-2026041512345", "note": "partial", "createdAt": "2026-04-15T10:01:00.000Z" }
   ],
   "lineItems": {
     "deliveries": [ /* Delivery rows in this month */ ],
@@ -69,11 +70,28 @@ Fetch one invoice with line items, paid total, and outstanding amount.
 
 ---
 
-### GET `/seller/invoices/customer/:customerId?month=YYYY-MM`
-Fetch a customer's invoice for a specific month (defaults to current month).
+### GET `/seller/invoices/customer/:customerId`
+List a customer's invoices for the **last 12 months** (current month inclusive), newest first. Lightweight view: no `lineItems`, and the related customer is trimmed to `name` only.
+
+**Response 200**
+```json
+[
+  {
+    "id": "inv1...",
+    "month": "2026-05",
+    "totalAmount": "2040.00",
+    "paidAt": null,
+    "customer": { "name": "Ravi Kumar" },
+    "payments": [
+      { "id": "pay1...", "amount": "500.00", "method": "CASH", "note": "partial", "createdAt": "2026-05-15T10:01:00.000Z" }
+    ]
+  }
+]
+```
+Returns `[]` when the customer has no invoices in the window.
 
 **Errors**
-- `404 Not Found` — customer not owned by seller, or invoice for that month not yet generated.
+- `404 Not Found` — customer not owned by seller.
 
 ---
 

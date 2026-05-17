@@ -16,15 +16,18 @@ import { AuditLogService } from '../../audit-log/services/audit-log.service';
 import { AuditActor, AuditEvent } from '../../audit-log/audit-log.types';
 import { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
 import { PlatformFeeLedgerService } from '../../platform-fee/services/platform-fee-ledger.service';
-import { DayRange, dayRange, todayRange } from '../../utils/date-range.util';
+import {
+  DayRange,
+  dayRange,
+  dayStart as toDayStart,
+  todayRange,
+} from '../../utils/date-range.util';
 import { Period, periodRange } from '../../utils/period-range.util';
 import {
   deliverySnapshot,
   diffSnapshot,
 } from '../../utils/audit-snapshot.util';
-import { BulkDeliveryDto } from '../dto/bulk-delivery.dto';
 import { CreateDeliveryDto } from '../dto/create-delivery.dto';
-import { DeliverySummaryQueryDto } from '../dto/delivery-summary.dto';
 import { FinishDayDto } from '../dto/finish-day.dto';
 import { ListDeliveryQueryDto } from '../dto/list-delivery.dto';
 import { UpdateDeliveryDto } from '../dto/update-delivery.dto';
@@ -52,8 +55,10 @@ export class DeliveryService {
   ) {}
 
   async record(sellerId: string, dto: CreateDeliveryDto, actor: AuditActor) {
-    const { dayStart } = todayRange();
-    const deliveryDateIso = dayStart.toISOString().slice(0, 10);
+    const deliveryDate = dto.deliveryDate
+      ? toDayStart(dto.deliveryDate)
+      : todayRange().dayStart;
+    const deliveryDateIso = deliveryDate.toISOString().slice(0, 10);
 
     const customer = await this.prisma.customer.findFirst({
       where: {
@@ -66,7 +71,7 @@ export class DeliveryService {
     if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
 
     const existing = await this.prisma.delivery.findFirst({
-      where: { sellerId, customerId: customer.id, deliveryDate: dayStart },
+      where: { sellerId, customerId: customer.id, deliveryDate },
       select: { id: true },
     });
     if (existing) {
@@ -93,7 +98,7 @@ export class DeliveryService {
             sellerId,
             customerId: customer.id,
             ...(dto.riderId ? { riderId: dto.riderId } : {}),
-            deliveryDate: dayStart,
+            deliveryDate,
             quantity,
             emptyReturned,
             isSkipped,
@@ -132,127 +137,6 @@ export class DeliveryService {
 
       return created;
     });
-  }
-
-  async recordBulk(sellerId: string, dto: BulkDeliveryDto, actor: AuditActor) {
-    if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
-
-    const customerIds = [...new Set(dto.items.map((i) => i.customerId))];
-    const countsByCustomerId = dto.items.reduce<Map<string, number>>((m, i) => {
-      m.set(i.customerId, (m.get(i.customerId) ?? 0) + 1);
-      return m;
-    }, new Map());
-    const duplicateCustomerIds = [...countsByCustomerId.entries()]
-      .filter(([, count]) => count > 1)
-      .map(([customerId]) => customerId);
-    if (duplicateCustomerIds.length > 0) {
-      throw new BadRequestException(
-        `Duplicate customerId(s) in request: ${duplicateCustomerIds.join(', ')}`,
-      );
-    }
-
-    const { dayStart } = todayRange();
-    const deliveryDateIso = dayStart.toISOString().slice(0, 10);
-    const alreadyRecorded = await this.prisma.delivery.findMany({
-      where: {
-        sellerId,
-        customerId: { in: customerIds },
-        deliveryDate: dayStart,
-      },
-      select: { customerId: true },
-    });
-    if (alreadyRecorded.length > 0) {
-      const ids = [...new Set(alreadyRecorded.map((d) => d.customerId))];
-      throw new BadRequestException(
-        `Delivery already recorded for ${deliveryDateIso} for customer(s): ${ids.join(
-          ', ',
-        )}. You can update the existing deliveries instead.`,
-      );
-    }
-
-    const customers = await this.prisma.customer.findMany({
-      where: {
-        sellerId,
-        id: { in: customerIds },
-        deliveryDayAndAreaId: dto.deliveryDayAndAreaId,
-      },
-    });
-    const byId = new Map(customers.map((c) => [c.id, c]));
-    const missing = customerIds.filter((id) => !byId.has(id));
-    if (missing.length > 0) {
-      throw new BadRequestException(
-        `Unknown customer ids: ${missing.join(', ')}`,
-      );
-    }
-
-    const { deliveryFeePct } = await this.platformFee.getActive();
-
-    const created = await this.prisma.$transaction(async (tx) => {
-      const rows: Delivery[] = [];
-      for (const item of dto.items) {
-        const customer = byId.get(item.customerId)!;
-        const unitPrice = new Prisma.Decimal(
-          item.unitPrice ?? customer.pricePerJar,
-        );
-        const isSkipped = item.isSkipped ?? false;
-        const quantity = isSkipped
-          ? 0
-          : (item.quantity ?? customer.defaultQuantity);
-        const platformFeeAmount = this.platformFee.feeFor(
-          unitPrice.mul(quantity),
-          deliveryFeePct,
-        );
-
-        let row: Delivery;
-        try {
-          row = await tx.delivery.create({
-            data: {
-              sellerId,
-              customerId: customer.id,
-              ...(dto.riderId ? { riderId: dto.riderId } : {}),
-              deliveryDate: dayStart,
-              quantity,
-              emptyReturned: item.emptyReturned ?? quantity,
-              isSkipped,
-              unitPrice,
-              platformFeePct: deliveryFeePct,
-              platformFeeAmount,
-            },
-          });
-        } catch (err) {
-          if ((err as { code?: string } | null)?.code === 'P2002') {
-            throw new BadRequestException(
-              `Delivery already recorded for ${deliveryDateIso}. You can update the existing delivery instead.`,
-            );
-          }
-          throw err;
-        }
-        rows.push(row);
-
-        await this.ledger.recordDeliveryCharge(
-          tx,
-          sellerId,
-          row.id,
-          row.platformFeeAmount,
-        );
-      }
-
-      await this.auditLog.recordMany(
-        rows.map<AuditEvent>((row) => ({
-          sellerId,
-          entityType: AuditEntityType.DELIVERY,
-          entityId: row.id,
-          action: AuditAction.CREATED,
-          actor,
-          snapshot: deliverySnapshot(row),
-        })),
-        tx,
-      );
-
-      return rows;
-    });
-
-    return { riderId: dto.riderId, count: created.length };
   }
 
   async finishDay(sellerId: string, dto: FinishDayDto, actor: AuditActor) {
@@ -449,55 +333,6 @@ export class DeliveryService {
     });
   }
 
-  async summary(sellerId: string, q: DeliverySummaryQueryDto) {
-    const where: Prisma.DeliveryWhereInput = { sellerId };
-    if (q.customerId) where.customerId = q.customerId;
-    if (q.riderId) where.riderId = q.riderId;
-    if (q.deliveryDayAndAreaId) {
-      where.customer = { deliveryDayAndAreaId: q.deliveryDayAndAreaId };
-    }
-
-    const range = this.resolveDateFilter(q);
-    if (range)
-      where.deliveryDate = { gte: range.dayStart, lt: range.dayEndExclusive };
-
-    const deliveries = await this.prisma.delivery.findMany({
-      where,
-      select: {
-        quantity: true,
-        emptyReturned: true,
-        isSkipped: true,
-        unitPrice: true,
-        platformFeeAmount: true,
-      },
-    });
-
-    const totalJarsDelivered = deliveries.reduce((s, d) => s + d.quantity, 0);
-    const emptyJarsCollected = deliveries.reduce(
-      (s, d) => s + d.emptyReturned,
-      0,
-    );
-    const skippedRecords = deliveries.filter((d) => d.isSkipped).length;
-    const jarsRevenue = deliveries.reduce(
-      (s, d) => s.plus(d.unitPrice.mul(d.quantity)),
-      new Prisma.Decimal(0),
-    );
-    const platformFees = deliveries.reduce(
-      (s, d) => s.plus(d.platformFeeAmount),
-      new Prisma.Decimal(0),
-    );
-
-    return {
-      range: this.describeRange(q, range),
-      totalRecords: deliveries.length,
-      skippedRecords,
-      totalJarsDelivered,
-      emptyJarsCollected,
-      jarsRevenue: jarsRevenue.toFixed(2),
-      platformFees: platformFees.toFixed(2),
-    };
-  }
-
   private resolveDateFilter(q: DateFilterInput): DayRange | null {
     if (q.period) return periodRange(q.period, q.periodOf);
     if (q.date) return dayRange(q.date);
@@ -509,19 +344,6 @@ export class DeliveryService {
       return { dayStart: start, dayEndExclusive: end };
     }
     return null;
-  }
-
-  private describeRange(q: DateFilterInput, range: DayRange | null) {
-    if (!range) return { type: 'all' as const };
-    const fromIso = range.dayStart.toISOString().slice(0, 10);
-    const toIso = new Date(range.dayEndExclusive.getTime() - 1)
-      .toISOString()
-      .slice(0, 10);
-    if (q.period) {
-      return { type: q.period, from: fromIso, to: toIso };
-    }
-    if (q.date) return { type: 'day' as const, from: fromIso, to: toIso };
-    return { type: 'custom' as const, from: fromIso, to: toIso };
   }
 
   private buildDefaultRow(

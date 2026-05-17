@@ -17,6 +17,9 @@ CREATE TYPE "BatchJobType" AS ENUM ('FINISH_DAY');
 CREATE TYPE "UserRole" AS ENUM ('SELLER', 'RIDER');
 
 -- CreateEnum
+CREATE TYPE "PaymentMethod" AS ENUM ('CASH', 'UPI', 'BANK_TRANSFER', 'CARD', 'CHEQUE', 'OTHER');
+
+-- CreateEnum
 CREATE TYPE "PlatformFeeLedgerKind" AS ENUM ('DELIVERY_CHARGE', 'DELIVERY_ADJUSTMENT', 'DELIVERY_REVERSAL', 'SALE_CHARGE', 'SALE_ADJUSTMENT', 'SALE_REVERSAL', 'WHATSAPP_MONTHLY_CHARGE', 'PAYMENT');
 
 -- CreateEnum
@@ -190,7 +193,8 @@ CREATE TABLE "Payment" (
     "customerId" TEXT NOT NULL,
     "invoiceId" TEXT,
     "amount" DECIMAL(10,2) NOT NULL,
-    "paymentDate" DATE NOT NULL,
+    "method" "PaymentMethod" NOT NULL DEFAULT 'CASH',
+    "transactionId" TEXT,
     "note" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -401,10 +405,10 @@ CREATE UNIQUE INDEX "Invoice_customerId_month_key" ON "Invoice"("customerId", "m
 CREATE INDEX "OtpCode_phone_role_idx" ON "OtpCode"("phone", "role");
 
 -- CreateIndex
-CREATE INDEX "Payment_sellerId_paymentDate_idx" ON "Payment"("sellerId", "paymentDate");
+CREATE INDEX "Payment_sellerId_createdAt_idx" ON "Payment"("sellerId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "Payment_customerId_paymentDate_idx" ON "Payment"("customerId", "paymentDate");
+CREATE INDEX "Payment_customerId_createdAt_idx" ON "Payment"("customerId", "createdAt");
 
 -- CreateIndex
 CREATE INDEX "PlatformFee_isActive_effectiveFrom_idx" ON "PlatformFee"("isActive", "effectiveFrom");

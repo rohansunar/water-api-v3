@@ -1,17 +1,39 @@
+// PaymentMethod — how a customer settled a payment.
+// WHY: sellers reconcile cash vs. digital differently; digital methods
+// also carry a `transactionId` for matching against bank/UPI statements.
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CARD
+  CHEQUE
+  OTHER
+}
+
+// Payment — a customer payment toward their outstanding balance.
+// WHY: every payment reduces Customer.balance (see PaymentService.record).
+// Over-payment is allowed and pushes balance negative (a credit the
+// customer can spend on future invoices); under-payment leaves the
+// remainder owed. There is no `paymentDate`: the moment a payment is
+// recorded IS the payment time, so `createdAt` is the single source of
+// truth for "when" — used for listing, filtering and reporting.
 model Payment {
-  id          String   @id @default(uuid())
-  sellerId    String
-  customerId  String
-  invoiceId   String?
-  amount      Decimal  @db.Decimal(10, 2)
-  paymentDate DateTime @db.Date
-  note        String?
-  createdAt   DateTime @default(now())
+  id            String        @id @default(uuid())
+  sellerId      String
+  customerId    String
+  invoiceId     String?
+  amount        Decimal       @db.Decimal(10, 2)
+  // How the money came in. `transactionId` is required by the API layer
+  // for digital methods (UPI/BANK_TRANSFER/CARD/CHEQUE) for reconciliation.
+  method        PaymentMethod @default(CASH)
+  transactionId String?
+  note          String?
+  createdAt     DateTime      @default(now())
 
   seller   Seller   @relation(fields: [sellerId], references: [id])
   customer Customer @relation(fields: [customerId], references: [id])
   invoice  Invoice? @relation(fields: [invoiceId], references: [id])
 
-  @@index([sellerId, paymentDate])
-  @@index([customerId, paymentDate])
+  @@index([sellerId, createdAt])
+  @@index([customerId, createdAt])
 }

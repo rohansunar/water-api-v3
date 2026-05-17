@@ -17,8 +17,10 @@ export class DashboardService {
       this.prisma.sale.findMany({
         where: { sellerId, date: range },
       }),
+      // Payments no longer have a `paymentDate`; a payment's time is the
+      // moment it was recorded, so the range filter uses `createdAt`.
       this.prisma.payment.findMany({
-        where: { sellerId, paymentDate: range },
+        where: { sellerId, createdAt: range },
       }),
       this.prisma.delivery.groupBy({
         by: ['customerId'],

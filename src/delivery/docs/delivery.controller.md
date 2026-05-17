@@ -12,11 +12,11 @@ Role required: `SELLER`
 - "Finish day" closes out a delivery day: any active customers in the chosen day-and-area without a delivery today get a default delivery row (using each customer's `defaultQuantity` and `pricePerJar`), then a daily summary is returned.
 - Riders are optional but, if provided, must belong to the seller.
 - Sellers can adjust a wrongly recorded delivery via `PATCH /:id` (quantity / emptyReturned / isSkipped / unitPrice) or remove it via `DELETE /:id`.
-- Sellers can review their delivery activity by week/month or any custom range using the `period` filter on the list and summary endpoints.
+- Sellers can review their delivery activity by week/month or any custom range using the `period` filter on the list endpoint.
 
 ## Date filter shapes
 
-All read endpoints (`GET /` and `GET /summary`) accept the same date-filter family. Resolution order (first match wins):
+Read endpoints (`GET /`) accept the same date-filter family. Resolution order (first match wins):
 1. `period=week|month` — uses the week/month containing `periodOf` (defaults to today).
 2. `date=YYYY-MM-DD` — single day.
 3. `from`/`to` — custom inclusive range (either side optional).
@@ -56,33 +56,6 @@ Other examples:
 ]
 ```
 
----
-
-### GET `/seller/deliveries/summary`
-Aggregated totals over the same filter family. Use this for weekly / monthly / custom-range reports.
-
-**Request**
-```http
-GET /seller/deliveries/summary?period=month&periodOf=2026-05-07
-Authorization: Bearer <SELLER_JWT>
-```
-
-Optional filters: `customerId`, `riderId`, `deliveryDayAndAreaId`.
-
-**Response 200**
-```json
-{
-  "range": { "type": "month", "from": "2026-05-01", "to": "2026-05-31" },
-  "totalRecords": 248,
-  "skippedRecords": 9,
-  "totalJarsDelivered": 482,
-  "emptyJarsCollected": 461,
-  "jarsRevenue": "14460.00"
-}
-```
-
----
-
 ### POST `/seller/deliveries`
 Record a single delivery.
 
@@ -95,6 +68,7 @@ Content-Type: application/json
 {
   "customerId": "9a1d...",
   "riderId": "f4e8...",
+  "deliveryDate": "2026-05-13",
   "quantity": 3,
   "emptyReturned": 2,
   "isSkipped": false,
@@ -102,33 +76,11 @@ Content-Type: application/json
 }
 ```
 
+- `deliveryDate` (optional ISO YYYY-MM-DD): the **business date** to record the
+  delivery against. Defaults to server's UTC today. Prefer sending it explicitly
+  when recording back-dated deliveries to avoid timezone drift around midnight.
+
 **Response 201** — created `Delivery` row (see GET shape).
-
----
-
-### POST `/seller/deliveries/bulk`
-Record multiple deliveries for the same delivery day-and-area in one request.
-
-**Request**
-```http
-POST /seller/deliveries/bulk
-Authorization: Bearer <SELLER_JWT>
-Content-Type: application/json
-
-{
-  "deliveryDayAndAreaId": "5b22...",
-  "riderId": "f4e8...",
-  "items": [
-    { "customerId": "9a1d...", "quantity": 2 },
-    { "customerId": "8a4c...", "isSkipped": true }
-  ]
-}
-```
-
-**Response 201**
-```json
-{ "riderId": "f4e8...", "count": 2 }
-```
 
 ---
 
