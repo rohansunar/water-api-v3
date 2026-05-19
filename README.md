@@ -44,6 +44,16 @@ $ npm run start:dev
 $ npm run start:prod
 ```
 
+## CORS (Frontend access)
+
+Set `CORS_ORIGINS` to a comma-separated list of allowed frontend origins (exact match), for example:
+
+```bash
+CORS_ORIGINS=http://localhost:5173,http://localhost:3001
+```
+
+Optional (development only): set `CORS_ALLOW_ALL=true` to allow any origin when `NODE_ENV=development`.
+
 ## Run tests
 
 ```bash
