@@ -7,6 +7,33 @@ import * as fs from 'fs';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+
+  const corsOrigins = (process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+  const allowAllInDev = process.env.CORS_ALLOW_ALL === 'true';
+  app.enableCors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true); // non-browser clients
+      if (allowAllInDev && process.env.NODE_ENV === 'development') {
+        return callback(null, true);
+      }
+      if (corsOrigins.length === 0) return callback(null, false);
+      return callback(null, corsOrigins.includes(origin));
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Authorization',
+      'Content-Type',
+      'Accept',
+      'Origin',
+      'X-Requested-With',
+    ],
+    exposedHeaders: ['Content-Disposition'],
+  });
+
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
