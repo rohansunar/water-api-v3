@@ -7,6 +7,7 @@ import { AdminDeliveryService } from './services/admin-delivery.service';
 import { DeliveryService } from './services/delivery.service';
 import { FinishDayBatchService } from './services/finish-day-batch.service';
 import { FinishDayChunkService } from './services/finish-day-chunk.service';
+import { FinishDayPreviewService } from './services/finish-day-preview.service';
 import { FinishDayProcessor } from './services/finish-day.processor';
 
 // DeliveryModule — wires sync + async finish-day paths.
@@ -21,6 +22,7 @@ import { FinishDayProcessor } from './services/finish-day.processor';
     AdminDeliveryService,
     FinishDayBatchService,
     FinishDayChunkService,
+    FinishDayPreviewService,
     FinishDayProcessor,
   ],
 })

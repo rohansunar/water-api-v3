@@ -6,6 +6,7 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -19,8 +20,11 @@ import type { JwtPayload } from '../../auth/auth.types';
 import { toAuditActor } from '../../audit-log/audit-log.types';
 import { DeliveryService } from '../services/delivery.service';
 import { FinishDayBatchService } from '../services/finish-day-batch.service';
+import { FinishDayPreviewService } from '../services/finish-day-preview.service';
 import { CreateDeliveryDto } from '../dto/create-delivery.dto';
 import { FinishDayDto } from '../dto/finish-day.dto';
+import { FinishDayPreviewDto } from '../dto/finish-day-preview.dto';
+import { FinishDayConfirmDto } from '../dto/finish-day-confirm.dto';
 import { ListDeliveryQueryDto } from '../dto/list-delivery.dto';
 import { UpdateDeliveryDto } from '../dto/update-delivery.dto';
 
@@ -36,7 +40,17 @@ export class DeliveryController {
   constructor(
     private readonly deliveries: DeliveryService,
     private readonly finishDayBatch: FinishDayBatchService,
+    private readonly finishDayPreview: FinishDayPreviewService,
   ) {}
+
+  // Dark-launch gate for the Phase 1 Preview→Confirm endpoints. When the flag
+  // is off the routes behave as if they don't exist (404) so the legacy
+  // POST /finish-day stays the only path until preview is proven.
+  private assertPreviewEnabled() {
+    if (process.env.FINISH_DAY_PREVIEW !== 'true') {
+      throw new NotFoundException('Cannot POST this route');
+    }
+  }
 
   @Get()
   list(@CurrentUser() user: JwtPayload, @Query() q: ListDeliveryQueryDto) {
@@ -66,6 +80,40 @@ export class DeliveryController {
       return this.deliveries.finishDay(user.sub, dto, toAuditActor(user));
     }
     return this.finishDayBatch.enqueue(
+      user.sub,
+      {
+        ...dto,
+        idempotencyKey: idempotencyKeyHeader ?? dto.idempotencyKey,
+      },
+      toAuditActor(user),
+    );
+  }
+
+  // Phase 1 Preview→Confirm (dark-launched behind FINISH_DAY_PREVIEW).
+  // READ-ONLY: returns the planned rows + buckets + a stable previewHash.
+  // No BatchJob, no enqueue.
+  @Post('finish-day/preview')
+  @HttpCode(HttpStatus.OK)
+  previewFinishDay(
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: FinishDayPreviewDto,
+  ) {
+    this.assertPreviewEnabled();
+    return this.finishDayPreview.preview(user.sub, dto);
+  }
+
+  // Confirm the reviewed plan. Recomputes previewHash from the CURRENT
+  // targeting set (409 PREVIEW_STALE on drift), then enqueues through the
+  // SAME path as POST /finish-day with the seller's overrides persisted.
+  @Post('finish-day/confirm')
+  @HttpCode(HttpStatus.ACCEPTED)
+  confirmFinishDay(
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: FinishDayConfirmDto,
+    @Headers('idempotency-key') idempotencyKeyHeader?: string,
+  ) {
+    this.assertPreviewEnabled();
+    return this.finishDayBatch.confirm(
       user.sub,
       {
         ...dto,

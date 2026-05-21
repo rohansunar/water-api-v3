@@ -31,6 +31,11 @@ import {
 import { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { deliverySnapshot } from '../../utils/audit-snapshot.util';
+import {
+  FinishDayOverride,
+  parseOverrides,
+  resolveDeliveryPlan,
+} from '../finish-day-plan.util';
 
 export interface ProcessChunkResult {
   processed: number;
@@ -71,8 +76,16 @@ export class FinishDayChunkService {
     }
 
     // 2) Build rows OUTSIDE the transaction to keep the TX short.
+    //    Parse the seller's per-customer overrides ONCE per chunk (not per
+    //    row) so applying them stays O(n), not O(n²).
+    const overrideMap = parseOverrides(job.overrides);
     const rows = pending.map((c) =>
-      this.buildDeliveryRow(job, c, job.deliveryFeePct),
+      this.buildDeliveryRow(
+        job,
+        c,
+        job.deliveryFeePct,
+        overrideMap.get(c.id),
+      ),
     );
 
     // Sum chunk fees once so the wallet only takes ONE row lock per chunk.
@@ -153,6 +166,7 @@ export class FinishDayChunkService {
     job: BatchJob,
     customer: Customer,
     feePct: Prisma.Decimal,
+    override?: FinishDayOverride,
   ): {
     id: string;
     sellerId: string;
@@ -167,7 +181,13 @@ export class FinishDayChunkService {
     platformFeePct: Prisma.Decimal;
     platformFeeAmount: Prisma.Decimal;
   } {
-    const quantity = customer.defaultQuantity;
+    // No override → identical to legacy behaviour (qty = defaultQuantity,
+    // emptyReturned = qty, not skipped). With an override, the seller's
+    // reviewed plan wins. A skipped row is qty 0 → fee 0.
+    const { quantity, emptyReturned, isSkipped } = resolveDeliveryPlan(
+      customer.defaultQuantity,
+      override,
+    );
     const platformFeeAmount = this.platformFee.feeFor(
       customer.pricePerJar.mul(quantity),
       feePct,
@@ -180,8 +200,8 @@ export class FinishDayChunkService {
       batchJobId: job.id,
       deliveryDate: job.deliveryDate,
       quantity,
-      emptyReturned: quantity,
-      isSkipped: false,
+      emptyReturned,
+      isSkipped,
       unitPrice: customer.pricePerJar,
       platformFeePct: feePct,
       platformFeeAmount,

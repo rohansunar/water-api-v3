@@ -23,7 +23,8 @@
     "prisma:studio": "npm run prisma:build  && prisma studio",
     "prisma:validate": "npm run prisma:build && prisma validate",
     "prisma:generate": "npm run prisma:build && prisma generate",
-    "prisma:migrate": "npm run prisma:build && prisma migrate dev"
+    "prisma:migrate": "npm run prisma:build && prisma migrate dev",
+    "prisma:deploy": "npm run prisma:build && prisma migrate deploy"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",

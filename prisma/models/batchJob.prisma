@@ -46,6 +46,14 @@ model BatchJob {
   // Last error captured by the worker so support can debug FAILED jobs without log diving.
   lastError          String?
 
+  // Per-customer overrides captured at confirm time (Phase 1 Preview→Confirm).
+  // Shape: Array<{ customerId: string, quantity?: number, emptyReturned?: number, isSkipped?: boolean }>.
+  // WHY a jsonb column (not a side table): lower-risk migration — no new FK or
+  // table — and the array only carries CHANGED rows (the seller edits a handful
+  // out of ~1500), so it stays small. The worker parses it once per chunk into
+  // a Map and merges it in buildDeliveryRow. Null = legacy behaviour.
+  overrides          Json?
+
   startedAt          DateTime?
   completedAt        DateTime?
   createdAt          DateTime       @default(now())
