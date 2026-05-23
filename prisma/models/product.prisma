@@ -6,8 +6,11 @@ model Product {
   price     Decimal  @db.Decimal(10, 2)
   /// Supabase Storage object paths for this product's images.
   /// Example: "seller/<sellerId>/products/<productId>/<uuid>.jpg"
-  images    String[] 
+  images    String[]
   isActive  Boolean  @default(true)
+  /// Marks the single system-managed "Empty Jar" product used to bill
+  /// delivery non-returned jars. Exactly one per seller; never seller-created.
+  isJarProduct Boolean @default(false)
   createdAt DateTime @default(now())
 
   seller Seller        @relation(fields: [sellerId], references: [id])

@@ -13,7 +13,19 @@ describe('DeliveryService', () => {
     customer?: unknown;
     existingDelivery?: unknown;
     createThrows?: unknown;
+    jarProduct?: { id: string; price: Prisma.Decimal } | null;
   }) => {
+    const productFindFirst = jest
+      .fn()
+      .mockResolvedValue(
+        seed?.jarProduct === undefined
+          ? { id: 'jar-1', price: new Prisma.Decimal('200.00') }
+          : seed.jarProduct,
+      );
+    const saleCreate = jest
+      .fn()
+      .mockImplementation(async ({ data }: any) => ({ id: 'sale-1', ...data }));
+
     const prisma = {
       customer: {
         findFirst: jest.fn().mockResolvedValue(seed?.customer ?? null),
@@ -43,6 +55,8 @@ describe('DeliveryService', () => {
               createdAt: fixedNow,
             })),
       },
+      product: { findFirst: productFindFirst },
+      sale: { create: saleCreate },
       $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
         fn({
           delivery: {
@@ -50,6 +64,8 @@ describe('DeliveryService', () => {
               args: unknown,
             ) => Promise<unknown>,
           },
+          product: { findFirst: productFindFirst },
+          sale: { create: saleCreate },
         }),
       ),
     } as unknown as PrismaService;
@@ -153,5 +169,137 @@ describe('DeliveryService', () => {
         }),
       }),
     );
+  });
+
+  describe('jar-sale on shortfall (Phase 1)', () => {
+    it('S1: shortfall = 0 (empties == quantity) → no jar sale created', async () => {
+      const { sut, prisma } = makeSut({
+        customer: {
+          id: 'c1',
+          sellerId: 's1',
+          defaultQuantity: 2,
+          pricePerJar: '30.00',
+        },
+        existingDelivery: null,
+      });
+
+      await sut.record(
+        's1',
+        { customerId: 'c1', quantity: 2, emptyReturned: 2 } as any,
+        { userId: 'u1' } as any,
+      );
+
+      expect((prisma as any).product.findFirst).not.toHaveBeenCalled();
+      expect((prisma as any).sale.create).not.toHaveBeenCalled();
+    });
+
+    it('S1: emptyReturned omitted (defaults to quantity) → no jar sale', async () => {
+      const { sut, prisma } = makeSut({
+        customer: {
+          id: 'c1',
+          sellerId: 's1',
+          defaultQuantity: 3,
+          pricePerJar: '30.00',
+        },
+        existingDelivery: null,
+      });
+
+      await sut.record(
+        's1',
+        { customerId: 'c1', quantity: 3 } as any,
+        { userId: 'u1' } as any,
+      );
+
+      expect((prisma as any).sale.create).not.toHaveBeenCalled();
+    });
+
+    it('S2: shortfall > 0 → one BILL Sale with shortfall qty, jar price, sourceDeliveryId', async () => {
+      const { sut, prisma } = makeSut({
+        customer: {
+          id: 'c1',
+          sellerId: 's1',
+          defaultQuantity: 2,
+          pricePerJar: '30.00',
+        },
+        existingDelivery: null,
+      });
+
+      await sut.record(
+        's1',
+        {
+          customerId: 'c1',
+          quantity: 2,
+          emptyReturned: 0,
+          deliveryDate: '2026-05-13',
+        } as any,
+        { userId: 'u1' } as any,
+      );
+
+      expect((prisma as any).product.findFirst).toHaveBeenCalledWith({
+        where: { sellerId: 's1', isJarProduct: true },
+        select: { id: true, price: true },
+      });
+
+      expect((prisma as any).sale.create).toHaveBeenCalledTimes(1);
+      const args = (prisma as any).sale.create.mock.calls[0][0];
+      expect(args.data).toMatchObject({
+        sellerId: 's1',
+        customerId: 'c1',
+        productId: 'jar-1',
+        date: new Date('2026-05-13T00:00:00.000Z'),
+        quantity: 2,
+        paymentType: 'BILL',
+        sourceDeliveryId: 'd1',
+      });
+      expect(args.data.riderId).toBeUndefined();
+      // Decimal compare via .toString() so the test does not depend on impl.
+      expect(args.data.unitPrice.toString()).toBe('200');
+      expect(args.data.totalAmount.toString()).toBe('400');
+    });
+
+    it('S2: partial-return shortfall (qty 5, returned 2) → quantity 3 BILL Sale', async () => {
+      const { sut, prisma } = makeSut({
+        customer: {
+          id: 'c1',
+          sellerId: 's1',
+          defaultQuantity: 5,
+          pricePerJar: '30.00',
+        },
+        existingDelivery: null,
+      });
+
+      await sut.record(
+        's1',
+        { customerId: 'c1', quantity: 5, emptyReturned: 2 } as any,
+        { userId: 'u1' } as any,
+      );
+
+      const args = (prisma as any).sale.create.mock.calls[0][0];
+      expect(args.data.quantity).toBe(3);
+      expect(args.data.totalAmount.toString()).toBe('600');
+    });
+
+    it('fails loudly if the seller has no Empty Jar product', async () => {
+      const { sut } = makeSut({
+        customer: {
+          id: 'c1',
+          sellerId: 's1',
+          defaultQuantity: 2,
+          pricePerJar: '30.00',
+        },
+        existingDelivery: null,
+        jarProduct: null,
+      });
+
+      await expect(
+        sut.record(
+          's1',
+          { customerId: 'c1', quantity: 2, emptyReturned: 0 } as any,
+          { userId: 'u1' } as any,
+        ),
+      ).rejects.toMatchObject({
+        message: expect.stringContaining('Empty Jar product is missing'),
+      });
+    });
   });
 });

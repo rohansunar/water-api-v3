@@ -6,6 +6,10 @@ import {
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { CreateProductDto } from '../dto/create-product.dto';
 import { UpdateProductDto } from '../dto/update-product.dto';
+import {
+  EMPTY_JAR_PRODUCT_NAME,
+  isReservedJarName,
+} from '../jar-product.util';
 import { ProductImageStorageService } from './product-image-storage.service';
 
 const MAX_PRODUCT_IMAGES = 5;
@@ -32,12 +36,35 @@ export class ProductService {
     return product;
   }
 
-  create(sellerId: string, dto: CreateProductDto) {
+  async create(sellerId: string, dto: CreateProductDto) {
+    if (isReservedJarName(dto.name)) {
+      throw new BadRequestException(
+        `"${EMPTY_JAR_PRODUCT_NAME}" is a reserved product name`,
+      );
+    }
     return this.prisma.product.create({ data: { ...dto, sellerId } });
   }
 
   async update(sellerId: string, id: string, dto: UpdateProductDto) {
-    await this.assertOwned(sellerId, id);
+    const product = await this.assertOwned(sellerId, id);
+
+    if (product.isJarProduct) {
+      // System-managed product: only `price` may be changed.
+      const touchesLockedField =
+        dto.name !== undefined ||
+        dto.description !== undefined ||
+        dto.isActive !== undefined;
+      if (touchesLockedField) {
+        throw new BadRequestException(
+          'The Empty Jar product is system-managed; only its price can be changed',
+        );
+      }
+    } else if (dto.name !== undefined && isReservedJarName(dto.name)) {
+      throw new BadRequestException(
+        `"${EMPTY_JAR_PRODUCT_NAME}" is a reserved product name`,
+      );
+    }
+
     return this.prisma.product.update({ where: { id }, data: dto });
   }
 
@@ -45,9 +72,14 @@ export class ProductService {
     return this.prisma.$transaction(async (tx) => {
       const product = await tx.product.findFirst({
         where: { id, sellerId },
-        select: { id: true, isActive: true },
+        select: { id: true, isActive: true, isJarProduct: true },
       });
       if (!product) throw new NotFoundException('Product not found');
+      if (product.isJarProduct) {
+        throw new BadRequestException(
+          'The Empty Jar product is system-managed and cannot be deactivated',
+        );
+      }
 
       return tx.product.update({
         where: { id: product.id },
@@ -57,7 +89,12 @@ export class ProductService {
   }
 
   async deactivate(sellerId: string, id: string) {
-    await this.assertOwned(sellerId, id);
+    const product = await this.assertOwned(sellerId, id);
+    if (product.isJarProduct) {
+      throw new BadRequestException(
+        'The Empty Jar product is system-managed and cannot be deleted',
+      );
+    }
     return this.prisma.product.update({
       where: { id },
       data: { isActive: false },
@@ -71,9 +108,14 @@ export class ProductService {
   ) {
     const product = await this.prisma.product.findFirst({
       where: { id: productId, sellerId },
-      select: { id: true, images: true },
+      select: { id: true, images: true, isJarProduct: true },
     });
     if (!product) throw new NotFoundException('Product not found');
+    if (product.isJarProduct) {
+      throw new BadRequestException(
+        'The Empty Jar product is system-managed; images cannot be changed',
+      );
+    }
 
     const existingImagePaths = this.asImagePaths(product.images);
     if (existingImagePaths.length + files.length > MAX_PRODUCT_IMAGES) {
@@ -105,9 +147,14 @@ export class ProductService {
   async deleteImage(sellerId: string, productId: string, path: string) {
     const product = await this.prisma.product.findFirst({
       where: { id: productId, sellerId },
-      select: { id: true, images: true },
+      select: { id: true, images: true, isJarProduct: true },
     });
     if (!product) throw new NotFoundException('Product not found');
+    if (product.isJarProduct) {
+      throw new BadRequestException(
+        'The Empty Jar product is system-managed; images cannot be changed',
+      );
+    }
 
     const existingImagePaths = this.asImagePaths(product.images);
     if (!existingImagePaths.includes(path)) {
@@ -128,6 +175,7 @@ export class ProductService {
       where: { id, sellerId },
     });
     if (!product) throw new NotFoundException('Product not found');
+    return product;
   }
 
   private asImagePaths(images: unknown): string[] {

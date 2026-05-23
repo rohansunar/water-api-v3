@@ -8,6 +8,7 @@ import { UserRole } from '@prisma/client';
 import { OtpService } from '../../otp/services/otp.service';
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { JwtPayload } from '../../auth/auth.types';
+import { ensureEmptyJarProduct } from '../../product/jar-product.util';
 import { UpdateSellerProfileDto } from '../dto/update-profile.dto';
 
 @Injectable()
@@ -39,6 +40,10 @@ export class SellerService {
     });
 
     if (!seller.isActive) throw new UnauthorizedException('Seller is inactive');
+
+    // Every seller has exactly one system-managed "Empty Jar" product used to
+    // bill delivery non-returned jars. Idempotent — creates it only if missing.
+    await ensureEmptyJarProduct(this.prisma, seller.id);
 
     const payload: JwtPayload = { sub: seller.id, role: UserRole.SELLER };
     const token = await this.jwt.signAsync(payload);

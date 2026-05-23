@@ -52,6 +52,12 @@ Set `CORS_ORIGINS` to a comma-separated list of allowed frontend origins (exact 
 CORS_ORIGINS=http://localhost:5173,http://localhost:3001
 ```
 
+For Expo / React Native Web in the browser, the dev server origin is commonly `http://localhost:19006` (or sometimes `http://127.0.0.1:19006`), so include it if you run the seller app on web:
+
+```bash
+CORS_ORIGINS=http://localhost:19006,http://127.0.0.1:19006
+```
+
 Optional (development only): set `CORS_ALLOW_ALL=true` to allow any origin when `NODE_ENV=development`.
 
 ## Run tests

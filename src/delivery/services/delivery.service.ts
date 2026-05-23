@@ -9,6 +9,7 @@ import {
   AuditEntityType,
   Customer,
   Delivery,
+  PaymentType,
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/services/prisma.service';
@@ -117,6 +118,8 @@ export class DeliveryService {
         throw err;
       }
 
+      await this.createJarSaleForShortfall(tx, created);
+
       await this.ledger.recordDeliveryCharge(
         tx,
         sellerId,
@@ -137,6 +140,51 @@ export class DeliveryService {
       );
 
       return created;
+    });
+  }
+
+  /**
+   * If the customer returned fewer empty jars than were delivered, bill the
+   * shortfall as a BILL `Sale` against the seller's system-managed "Empty Jar"
+   * product. The sale is dated to the delivery's date and linked back via
+   * `sourceDeliveryId`, so Phase 2 can keep it in sync on edit/delete.
+   *
+   * No platform-fee ledger entry: an unreturned-jar charge is not platform
+   * revenue (see plan §8 L3). `platformFeeAmount` defaults to 0 on the row.
+   */
+  private async createJarSaleForShortfall(
+    tx: Prisma.TransactionClient,
+    delivery: Delivery,
+  ): Promise<void> {
+    const shortfall = delivery.quantity - delivery.emptyReturned;
+    if (shortfall <= 0) return;
+
+    const jarProduct = await tx.product.findFirst({
+      where: { sellerId: delivery.sellerId, isJarProduct: true },
+      select: { id: true, price: true },
+    });
+    if (!jarProduct) {
+      // Phase 0 backfill + verifyOtp ensure every seller has one. Surface this
+      // loudly if a delivery write somehow precedes that.
+      throw new BadRequestException(
+        'Empty Jar product is missing for this seller; cannot bill unreturned jars',
+      );
+    }
+
+    const unitPrice = jarProduct.price;
+    await tx.sale.create({
+      data: {
+        sellerId: delivery.sellerId,
+        customerId: delivery.customerId,
+        ...(delivery.riderId ? { riderId: delivery.riderId } : {}),
+        productId: jarProduct.id,
+        date: delivery.deliveryDate,
+        quantity: shortfall,
+        unitPrice,
+        totalAmount: unitPrice.mul(shortfall),
+        paymentType: PaymentType.BILL,
+        sourceDeliveryId: delivery.id,
+      },
     });
   }
 

@@ -8,37 +8,38 @@ import * as fs from 'fs';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
+  const corsOrigins = (process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+  const allowAllInDev =
+    process.env.CORS_ALLOW_ALL === 'true' && process.env.NODE_ENV !== 'production';
+
   app.enableCors({
-    origin: true,
+    origin: (origin, callback) => {
+      // Allow non-browser / same-origin requests (no Origin header)
+      if (!origin) return callback(null, true);
+
+      // Development escape hatch (matches README)
+      if (allowAllInDev) return callback(null, true);
+
+      // Backwards-compatible default: if no allowlist configured, allow all origins.
+      if (corsOrigins.length === 0) return callback(null, true);
+
+      return callback(null, corsOrigins.includes(origin));
+    },
     credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Authorization',
+      'Content-Type',
+      'Accept',
+      'Origin',
+      'X-Requested-With',
+    ],
+    exposedHeaders: ['Content-Disposition'],
+    optionsSuccessStatus: 204,
   });
-  // const corsOrigins = (process.env.CORS_ORIGINS ?? '')
-  //   .split(',')
-  //   .map((v) => v.trim())
-  //   .filter(Boolean);
-  // const allowAllInDev = process.env.CORS_ALLOW_ALL === 'true';
-  // app.enableCors({
-  //   origin: (origin, callback) => {
-  //     console.log('CORS ORIGIN =>', origin);
-  //     if (!origin) return callback(null, true); // non-browser clients
-  //     if (allowAllInDev && process.env.NODE_ENV === 'development') {
-  //       return callback(null, true);
-  //     }
-  //     console.log("corsOrigins", corsOrigins)
-  //     if (corsOrigins.length === 0) return callback(null, false);
-  //     return callback(null, corsOrigins.includes(origin));
-  //   },
-  //   credentials: true,
-  //   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  //   allowedHeaders: [
-  //     'Authorization',
-  //     'Content-Type',
-  //     'Accept',
-  //     'Origin',
-  //     'X-Requested-With',
-  //   ],
-  //   exposedHeaders: ['Content-Disposition'],
-  // });
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -60,7 +61,7 @@ async function bootstrap() {
   }
   await app.listen(process.env.PORT ?? 3000);
   console.log(
-    `Water API is running on: http://localhost:${process.env.PORT ?? 3000}`,
+    `Water API v1 is running on: http://localhost:${process.env.PORT ?? 3000}`,
   );
 }
 void bootstrap();
