@@ -16,9 +16,6 @@ model Sale {
   paymentType       PaymentType
   platformFeePct    Decimal     @default(0.00) @db.Decimal(5, 2)
   platformFeeAmount Decimal     @default(0.00) @db.Decimal(10, 2)
-  /// Set only on auto-created jar Sales — links the sale back to the delivery
-  /// whose unreturned jars it bills. Null for every normal product sale.
-  sourceDeliveryId  String?
   createdAt         DateTime    @default(now())
 
   seller   Seller   @relation(fields: [sellerId], references: [id])
@@ -30,5 +27,4 @@ model Sale {
   @@index([sellerId, date])
   @@index([customerId, date])
   @@index([riderId, date, paymentType])
-  @@index([sellerId, sourceDeliveryId])
 }
