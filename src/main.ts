@@ -35,6 +35,7 @@ async function bootstrap() {
       'Content-Type',
       'Accept',
       'Origin',
+      'idempotency-key',
       'X-Requested-With',
     ],
     exposedHeaders: ['Content-Disposition'],

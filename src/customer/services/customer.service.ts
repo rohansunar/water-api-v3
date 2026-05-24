@@ -4,10 +4,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { AuditAction, AuditEntityType, Prisma } from '@prisma/client';
 import { parse } from 'csv-parse/sync';
+import { AuditLogService } from '../../audit-log/services/audit-log.service';
+import type { AuditActor } from '../../audit-log/audit-log.types';
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { resolvePagination } from '../../utils/pagination.util';
+import { AdjustJarBalanceDto } from '../dto/adjust-jar-balance.dto';
 import { CreateCustomerDto } from '../dto/create-customer.dto';
 import { ListCustomerQueryDto } from '../dto/list-customer.dto';
 import { UpdateCustomerDto } from '../dto/update-customer.dto';
@@ -36,7 +39,10 @@ export interface RowError {
 
 @Injectable()
 export class CustomerService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLog: AuditLogService,
+  ) {}
 
   async create(sellerId: string, dto: CreateCustomerDto) {
     if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
@@ -131,6 +137,69 @@ export class CustomerService {
       where: { id },
       data: { isActive: false },
     });
+  }
+
+  /**
+   * Manual `Customer.jarBalance` correction (Phase 6 of
+   * docs/jar-balance-implementation-phases.plan.md).
+   *
+   * Normal balance moves go through delivery writes (Phase 2/3) and full
+   * invoice settlement (Phase 5). This method is the escape hatch for
+   * out-of-band corrections — pre-rollout backfills, fixing balances that
+   * were corrupted before billing, etc.
+   *
+   * Contract:
+   *  - Ownership check via `assertOwned` returns 404 for non-owning sellers
+   *    (silent rejection, per plan §6.3).
+   *  - The increment and the audit log row commit in the SAME transaction
+   *    so we can never end up with a moved balance and no audit trail.
+   *  - Snapshot stores `{ before, delta, after, reason }` — enough for a
+   *    reviewer to reconstruct what happened without joining any other table.
+   *  - Resulting balance is allowed to be negative ("we owe customer credit",
+   *    per the source plan); we do not clamp.
+   */
+  async adjustJarBalance(
+    sellerId: string,
+    customerId: string,
+    dto: AdjustJarBalanceDto,
+    actor: AuditActor,
+  ): Promise<{ before: number; after: number; delta: number; reason: string }> {
+    // DTO validation enforces `reason` is non-empty + length-capped. We trim
+    // here as defence-in-depth so the persisted audit row never carries
+    // surrounding whitespace.
+    const reason = dto.reason.trim();
+    if (!reason) {
+      throw new BadRequestException('reason is required');
+    }
+
+    const customer = await this.prisma.customer.findFirst({
+      where: { id: customerId, sellerId },
+      select: { id: true, jarBalance: true },
+    });
+    if (!customer) throw new NotFoundException('Customer not found');
+
+    const before = customer.jarBalance;
+    const after = before + dto.delta;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.customer.update({
+        where: { id: customerId },
+        data: { jarBalance: { increment: dto.delta } },
+      });
+      await this.auditLog.record(
+        {
+          sellerId,
+          entityType: AuditEntityType.CUSTOMER,
+          entityId: customerId,
+          action: AuditAction.UPDATED,
+          actor,
+          snapshot: { before, delta: dto.delta, after, reason },
+        },
+        tx,
+      );
+    });
+
+    return { before, after, delta: dto.delta, reason };
   }
 
   private async assertOwned(sellerId: string, id: string) {

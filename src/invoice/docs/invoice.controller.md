@@ -5,11 +5,29 @@ Role required: `SELLER`
 
 ## Business / Feature Logic
 - One invoice per `(customerId, month)` (unique). `month` is `YYYY-MM`.
-- Invoice line items combine: jar deliveries (`quantity × unitPrice`), `BILL` product sales, and any unpaid `previousBalance` rolled forward from earlier months.
+- Invoice line items combine: water deliveries (`quantity × unitPrice`),
+  `BILL` product sales, jars-on-hold (the customer's current
+  `Customer.jarBalance` priced at the seller's "Empty Jar" product price),
+  and any unpaid `previousBalance` rolled forward from earlier months.
+- `totalAmount = waterDeliveryTotal + productsTotal + jarsOnHoldTotal + previousBalance`.
+  `waterDeliveryTotal` is computed in-service and not stored on the row.
+  The Phase 4 jar-billing breakdown lives on the persisted columns
+  `jarsDeliveryQuantity` / `jarsDeliveryTotal` (informational) and
+  `jarsOnHoldQuantity` / `jarsOnHoldTotal` (the billable jar charge).
+  `jarsReturned` is a frozen snapshot of returned-jar count consumed by
+  `PaymentService` on full settlement.
 - `generate` is **idempotent**: it `upsert`s by `(customerId, month)`. Calling it twice in the same month refreshes the totals.
-- `generate` skips a customer when the month has no deliveries, no BILL sales, and no carryover balance — the response reports a `skipped` count.
+- `generate` skips a customer when the month has no deliveries, no BILL
+  sales, no carryover balance, AND no jars-on-hold to bill — the response
+  reports a `skipped` count. A customer who took no deliveries but still
+  holds jars IS billed (jars-on-hold line item).
 - `generate` keeps `Customer.balance` in sync: after upserting an invoice it sets the customer's balance to that customer's **latest** invoice outstanding (`totalAmount − payments applied to it`), transactionally with the upsert. Only the latest invoice is used because earlier unpaid invoices are already rolled into its `previousBalance` (summing all invoices would double-count). A negative balance is a credit carried forward. Skipped customers keep their existing balance.
-- `paidAt` is set on an invoice when its linked payments cover the full `totalAmount` (handled in `PaymentService`, not here).
+- `generate` does NOT mutate `Customer.jarBalance`. That column is owned
+  by delivery writes and by `PaymentService` on full settlement.
+- `paidAt` is set on an invoice when its linked payments cover the full
+  `totalAmount`. At that point `Customer.jarBalance` is decremented by the
+  invoice's frozen `jarsReturned` in the same transaction (handled in
+  `PaymentService`, not here).
 - Read endpoints enrich the invoice with `lineItems` and computed `paidTotal` / `outstanding` strings (formatted to 2 decimals).
 
 ## Endpoints
@@ -33,8 +51,11 @@ Authorization: Bearer <SELLER_JWT>
     "month": "2026-04",
     "periodFrom": "2026-04-01",
     "periodTo": "2026-04-30",
-    "jarsQuantity": 60,
-    "jarsTotal": "1800.00",
+    "jarsDeliveryQuantity": 60,
+    "jarsDeliveryTotal": "12000.00",
+    "jarsOnHoldQuantity": 0,
+    "jarsOnHoldTotal": "0.00",
+    "jarsReturned": 58,
     "productsTotal": "240.00",
     "previousBalance": "0.00",
     "totalAmount": "2040.00",

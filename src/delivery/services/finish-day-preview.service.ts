@@ -10,9 +10,9 @@
 //      classifies each into auto / needsAttention / outliers, and returns a
 //      stable previewHash the confirm step uses for a staleness check.
 //
-// HOW: NO writes. No BatchJob, no enqueue. One findMany for the plan + one
-//      distinct query for "last delivered" hints. Paginated, exceptions-first;
-//      page 1 also returns the full exceptions set + summary.
+// HOW: NO writes. No BatchJob, no enqueue. One findMany for the plan.
+//      Paginated, exceptions-first; page 1 also returns the full exceptions
+//      set + summary.
 
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/services/prisma.service';
@@ -87,14 +87,7 @@ export class FinishDayPreviewService {
       orderBy: { name: 'asc' },
     });
 
-    const lastMap = await this.lastDeliveredMap(
-      sellerId,
-      pending.map((c) => c.id),
-    );
-
-    const classified = pending.map((c) =>
-      this.classify(c, lastMap.get(c.id)),
-    );
+    const classified = pending.map((c) => this.classify(c));
 
     // Exceptions first so a paginated client sees the risky rows on page 1.
     const order = { outliers: 0, needsAttention: 1, auto: 2 } as const;
@@ -138,23 +131,6 @@ export class FinishDayPreviewService {
   }
 
   // PRIVATE HELPERS ----------------------------------------------------------
-
-  // Latest delivered quantity per customer in ONE query. DISTINCT ON
-  // (customerId) ordered by deliveryDate DESC → newest row wins. Hint only —
-  // never the plan itself in Phase 1.
-  private async lastDeliveredMap(
-    sellerId: string,
-    customerIds: string[],
-  ): Promise<Map<string, number>> {
-    if (customerIds.length === 0) return new Map();
-    const rows = await this.prisma.delivery.findMany({
-      where: { sellerId, customerId: { in: customerIds } },
-      orderBy: [{ customerId: 'asc' }, { deliveryDate: 'desc' }],
-      distinct: ['customerId'],
-      select: { customerId: true, quantity: true },
-    });
-    return new Map(rows.map((r) => [r.customerId, r.quantity]));
-  }
 
   private classify(
     customer: { id: string; name: string; defaultQuantity: number },

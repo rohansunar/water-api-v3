@@ -28,6 +28,9 @@ import {
   deliverySnapshot,
   diffSnapshot,
 } from '../../utils/audit-snapshot.util';
+// Phase 2 of docs/jar-balance-implementation-phases.plan.md — every delivery
+// write must keep Customer.jarBalance in sync inside the SAME transaction.
+import { netJarChange } from '../../utils/jar-balance.util';
 import { CreateDeliveryDto } from '../dto/create-delivery.dto';
 import { FinishDayDto } from '../dto/finish-day.dto';
 import { ListDeliveryQueryDto } from '../dto/list-delivery.dto';
@@ -123,6 +126,21 @@ export class DeliveryService {
         created.id,
         created.platformFeeAmount,
       );
+
+      // Keep Customer.jarBalance in lockstep with the delivery. Atomic
+      // `increment` avoids the read-modify-write race that would happen if
+      // two riders recorded for the same customer on the same day.
+      const balanceDelta = netJarChange({
+        quantity: created.quantity,
+        emptyReturned: created.emptyReturned,
+        isSkipped: created.isSkipped,
+      });
+      if (balanceDelta !== 0) {
+        await tx.customer.update({
+          where: { id: customer.id },
+          data: { jarBalance: { increment: balanceDelta } },
+        });
+      }
 
       await this.auditLog.record(
         {
@@ -269,6 +287,22 @@ export class DeliveryService {
         await this.ledger.adjustDelivery(tx, sellerId, id, delta);
       }
 
+      // Re-sync Customer.jarBalance: revert the old row's contribution and
+      // apply the new one in a single atomic step (net delta). Idempotent if
+      // the edit is a no-op because `balanceDelta` collapses to 0.
+      const balanceDelta =
+        netJarChange({
+          quantity: updated.quantity,
+          emptyReturned: updated.emptyReturned,
+          isSkipped: updated.isSkipped,
+        }) - netJarChange(existing);
+      if (balanceDelta !== 0) {
+        await tx.customer.update({
+          where: { id: existing.customerId },
+          data: { jarBalance: { increment: balanceDelta } },
+        });
+      }
+
       const before = deliverySnapshot(existing);
       const after = deliverySnapshot(updated);
       await this.auditLog.record(
@@ -302,6 +336,18 @@ export class DeliveryService {
         id,
         existing.platformFeeAmount,
       );
+
+      // Reverse the delivery's contribution to Customer.jarBalance. Mirror of
+      // the increment in `record`: subtracting via `increment: -delta` keeps
+      // the write path atomic and concurrency-safe.
+      const balanceDelta = netJarChange(existing);
+      if (balanceDelta !== 0) {
+        await tx.customer.update({
+          where: { id: existing.customerId },
+          data: { jarBalance: { increment: -balanceDelta } },
+        });
+      }
+
       await this.auditLog.record(
         {
           sellerId,

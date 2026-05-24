@@ -103,6 +103,8 @@ export class FinishDayBatchService {
     const deliveryDate = this.resolveDeliveryDate(dto.deliveryDate);
     const deliveryDateIso = this.toIso(deliveryDate);
 
+    console.log("Confirmation");
+
     const pairs = await this.currentPlanPairs(
       sellerId,
       dto.deliveryDayAndAreaId,

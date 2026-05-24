@@ -17,7 +17,9 @@ import { UserRole } from '@prisma/client';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import type { JwtPayload } from '../../auth/auth.types';
+import { toAuditActor } from '../../audit-log/audit-log.types';
 import { CustomerService } from '../services/customer.service';
+import { AdjustJarBalanceDto } from '../dto/adjust-jar-balance.dto';
 import { CreateCustomerDto } from '../dto/create-customer.dto';
 import { ListCustomerQueryDto } from '../dto/list-customer.dto';
 import { UpdateCustomerDto } from '../dto/update-customer.dto';
@@ -77,5 +79,24 @@ export class CustomerController {
         'CSV file is required (field name: "file")',
       );
     return this.customers.bulkUploadCsv(user.sub, file.buffer);
+  }
+
+  /**
+   * Manual jar-balance adjustment (Phase 6).
+   * Body: `{ delta: integer (non-zero), reason: string }`.
+   * Non-owning sellers get a 404 from the service layer.
+   */
+  @Post(':id/jar-balance-adjustment')
+  adjustJarBalance(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdjustJarBalanceDto,
+  ) {
+    return this.customers.adjustJarBalance(
+      user.sub,
+      id,
+      dto,
+      toAuditActor(user),
+    );
   }
 }

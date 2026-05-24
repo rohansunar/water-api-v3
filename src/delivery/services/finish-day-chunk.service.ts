@@ -31,6 +31,9 @@ import {
 import { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { deliverySnapshot } from '../../utils/audit-snapshot.util';
+// Phase 3 of docs/jar-balance-implementation-phases.plan.md — the batch worker
+// must keep Customer.jarBalance in lockstep with the bulk delivery insert.
+import { netJarChange } from '../../utils/jar-balance.util';
 import {
   FinishDayOverride,
   parseOverrides,
@@ -94,6 +97,25 @@ export class FinishDayChunkService {
       new Prisma.Decimal(0),
     );
 
+    // Group jar-balance deltas per customer (pure JS, kept outside the TX).
+    // In normal operation pending customers appear at most once per chunk, so
+    // the map size === number of UPDATE statements we'll fire inside the TX.
+    // Grouping is defensive — keeps the formula correct even if a future
+    // refactor allows multiple rows per customer per chunk.
+    const balanceDeltaByCustomer = new Map<string, number>();
+    for (const r of rows) {
+      const delta = netJarChange({
+        quantity: r.quantity,
+        emptyReturned: r.emptyReturned,
+        isSkipped: r.isSkipped,
+      });
+      if (delta === 0) continue;
+      balanceDeltaByCustomer.set(
+        r.customerId,
+        (balanceDeltaByCustomer.get(r.customerId) ?? 0) + delta,
+      );
+    }
+
     // 3) Per-chunk transaction. Short timeout — if it can't finish in 5s,
     //    something is wrong and we WANT it to error so BullMQ can retry.
     await this.prisma.$transaction(
@@ -101,8 +123,10 @@ export class FinishDayChunkService {
         const ids = rows.map((r) => r.id);
 
         // Bulk insert deliveries. skipDuplicates makes retries safe against
-        // the Delivery (customerId, deliveryDate) unique constraint.
-        await tx.delivery.createMany({
+        // the Delivery (customerId, deliveryDate) unique constraint. The
+        // returned `count` is reused below as a retry-safe gate for the
+        // jarBalance updates (no per-row dedupeKey available there).
+        const insertResult = await tx.delivery.createMany({
           data: rows,
           skipDuplicates: true,
         });
@@ -134,6 +158,27 @@ export class FinishDayChunkService {
             create: { sellerId: job.sellerId, balance: chunkFeeTotal },
             update: { balance: { increment: chunkFeeTotal } },
           });
+        }
+
+        // Apply Customer.jarBalance deltas. Gated on insertResult.count > 0:
+        //  - count === 0 → every row was a duplicate (full retry of an
+        //    already-processed chunk) → skip to avoid double counting.
+        //  - count > 0 → at least one new delivery landed → apply deltas.
+        //    A partial-skip (0 < count < rows.length) shouldn't happen given
+        //    the `pending` filter excludes customers that already have a row
+        //    for the date; if it does, we WARN so an operator can investigate.
+        if (insertResult.count > 0) {
+          if (insertResult.count < rows.length) {
+            this.logger.warn(
+              `BatchJob ${job.id}: delivery.createMany inserted ${insertResult.count}/${rows.length} rows — partial dedup detected; jarBalance deltas may double-apply for the surviving rows.`,
+            );
+          }
+          for (const [customerId, delta] of balanceDeltaByCustomer) {
+            await tx.customer.update({
+              where: { id: customerId },
+              data: { jarBalance: { increment: delta } },
+            });
+          }
         }
 
         // One audit insert per chunk (not per row). The Delivery table itself

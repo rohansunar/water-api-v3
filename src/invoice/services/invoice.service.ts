@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { PaymentType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/services/prisma.service';
+import { ensureEmptyJarProduct } from '../../product/jar-product.util';
 import { GenerateInvoiceDto } from '../dto/generate-invoice.dto';
 import { ListInvoiceQueryDto } from '../dto/list-invoice.dto';
 
@@ -163,6 +164,25 @@ export class InvoiceService {
     };
   }
 
+  /**
+   * Builds (or refreshes) the monthly invoice for one customer and re-syncs
+   * `Customer.balance` in the same transaction.
+   *
+   * Phase 4 — jar-balance breakdown:
+   *  - `waterDeliveryTotal` = sum(quantity * unitPrice) — the customer's
+   *    consumption charge. Always uses the per-delivery `unitPrice` snapshot
+   *    (which itself derives from `Customer.pricePerJar` at delivery time).
+   *  - `jarsDeliveryTotal` and `jarsOnHoldTotal` are INFORMATIONAL line items
+   *    priced at the seller's `isJarProduct` Product price so both jar rows
+   *    speak the same currency unit. Only `jarsOnHoldTotal` is added into
+   *    `totalAmount` — `jarsDeliveryTotal` shows the gross-jar value out the
+   *    door but isn't billed (jars come back as `emptyReturned`).
+   *  - `jarsReturned` is frozen here so a later delivery edit cannot move the
+   *    payment-time `Customer.jarBalance` adjustment that PaymentService
+   *    applies on full settlement (see Phase 5).
+   *  - `Customer.jarBalance` is NEVER mutated here. It is owned exclusively by
+   *    the delivery write paths (Phase 2/3) and PaymentService (Phase 5).
+   */
   private async buildAndUpsert(
     sellerId: string,
     customerId: string,
@@ -170,30 +190,55 @@ export class InvoiceService {
     range: { from: Date; periodTo: Date; endExclusive: Date },
   ) {
     const { from, periodTo, endExclusive } = range;
-    const [deliveries, sales, prevUnpaid] = await Promise.all([
-      this.prisma.delivery.findMany({
-        where: {
-          sellerId,
-          customerId,
-          deliveryDate: { gte: from, lt: endExclusive },
-        },
-      }),
-      this.prisma.sale.findMany({
-        where: {
-          sellerId,
-          customerId,
-          paymentType: PaymentType.BILL,
-          date: { gte: from, lt: endExclusive },
-        },
-      }),
-      this.prisma.invoice.findMany({
-        where: { sellerId, customerId, month: { lt: month }, paidAt: null },
-        include: { payments: true },
-      }),
-    ]);
+    const [deliveries, sales, prevUnpaid, customer, jarProductInitial] =
+      await Promise.all([
+        this.prisma.delivery.findMany({
+          where: {
+            sellerId,
+            customerId,
+            deliveryDate: { gte: from, lt: endExclusive },
+          },
+        }),
+        this.prisma.sale.findMany({
+          where: {
+            sellerId,
+            customerId,
+            paymentType: PaymentType.BILL,
+            date: { gte: from, lt: endExclusive },
+          },
+        }),
+        this.prisma.invoice.findMany({
+          where: { sellerId, customerId, month: { lt: month }, paidAt: null },
+          include: { payments: true },
+        }),
+        this.prisma.customer.findUnique({
+          where: { id: customerId },
+          select: { jarBalance: true },
+        }),
+        this.prisma.product.findFirst({
+          where: { sellerId, isJarProduct: true },
+          select: { price: true },
+        }),
+      ]);
 
-    const jarsQuantity = deliveries.reduce((s, d) => s + d.quantity, 0);
-    const jarsTotal = deliveries.reduce(
+    // Phase 0 backfill + seller signup guarantee one `isJarProduct` per
+    // seller; the lazy create here is a safety net so an invoice generation
+    // can never NPE on a partially-initialised seller.
+    const jarProduct = jarProductInitial ?? (await this.ensureJarPrice(sellerId));
+    const jarPrice = jarProduct.price;
+
+    const jarBalance = customer?.jarBalance ?? 0;
+
+    const jarsDeliveryQuantity = deliveries.reduce((s, d) => s + d.quantity, 0);
+    const jarsDeliveryTotal = jarPrice.mul(jarsDeliveryQuantity);
+    const jarsReturned = deliveries.reduce((s, d) => s + d.emptyReturned, 0);
+
+    // Negative `jarBalance` means the customer returned more than they took
+    // (a credit owed to them); we don't bill anything in that case.
+    const jarsOnHoldQuantity = jarBalance > 0 ? jarBalance : 0;
+    const jarsOnHoldTotal = jarPrice.mul(jarsOnHoldQuantity);
+
+    const waterDeliveryTotal = deliveries.reduce(
       (s, d) => s.plus(d.unitPrice.mul(d.quantity)),
       new Prisma.Decimal(0),
     );
@@ -209,18 +254,42 @@ export class InvoiceService {
       return s.plus(inv.totalAmount.minus(paid));
     }, new Prisma.Decimal(0));
 
-    const totalAmount = jarsTotal.plus(productsTotal).plus(previousBalance);
+    const totalAmount = waterDeliveryTotal
+      .plus(productsTotal)
+      .plus(jarsOnHoldTotal)
+      .plus(previousBalance);
 
     // Nothing billable and no carryover → no invoice. The customer's
     // balance is left untouched (it is already whatever the existing
     // invoices dictate; there is no new financial event to reflect).
+    // We now ALSO bill jars-on-hold even when there were zero deliveries
+    // (e.g. customer skipped the month but still holds N jars).
     if (
       deliveries.length === 0 &&
       sales.length === 0 &&
-      previousBalance.isZero()
+      previousBalance.isZero() &&
+      jarsOnHoldQuantity === 0
     ) {
       return null;
     }
+
+    // Phase 7 dropped the legacy `jarsQuantity` / `jarsTotal` columns.
+    // `jarsDeliveryQuantity` is the renamed jarsQuantity; the old
+    // `jarsTotal` (= water-delivery revenue) is no longer persisted —
+    // `totalAmount − productsTotal − jarsOnHoldTotal − previousBalance`
+    // reconstructs it if needed, but no consumer requires it post-cutover.
+    const invoiceData = {
+      periodFrom: from,
+      periodTo,
+      jarsDeliveryQuantity,
+      jarsDeliveryTotal,
+      jarsOnHoldQuantity,
+      jarsOnHoldTotal,
+      jarsReturned,
+      productsTotal,
+      previousBalance,
+      totalAmount,
+    };
 
     // Upsert the invoice and re-sync the customer's running balance in
     // one transaction so the invoice and `Customer.balance` can never
@@ -232,23 +301,9 @@ export class InvoiceService {
           sellerId,
           customerId,
           month,
-          periodFrom: from,
-          periodTo,
-          jarsQuantity,
-          jarsTotal,
-          productsTotal,
-          previousBalance,
-          totalAmount,
+          ...invoiceData,
         },
-        update: {
-          periodFrom: from,
-          periodTo,
-          jarsQuantity,
-          jarsTotal,
-          productsTotal,
-          previousBalance,
-          totalAmount,
-        },
+        update: invoiceData,
         include: {
           customer: { select: { id: true, name: true, phone: true } },
         },
@@ -257,6 +312,29 @@ export class InvoiceService {
       await this.syncCustomerBalance(tx, customerId);
       return invoice;
     });
+  }
+
+  /**
+   * Lazy fallback: if a seller is missing their "Empty Jar" product (should
+   * never happen post-Phase-0 + signup hook, but we are defence-in-depth here)
+   * we create it on the fly and re-read its price so invoice generation never
+   * blows up on a half-provisioned seller.
+   */
+  private async ensureJarPrice(sellerId: string): Promise<{ price: Prisma.Decimal }> {
+    await ensureEmptyJarProduct(this.prisma, sellerId);
+    const refetched = await this.prisma.product.findFirst({
+      where: { sellerId, isJarProduct: true },
+      select: { price: true },
+    });
+    if (!refetched) {
+      // ensureEmptyJarProduct just created it; absence here means a concurrent
+      // delete or a Prisma client desync — both are server-misconfiguration
+      // class errors, not user input errors.
+      throw new Error(
+        `Jar product missing for seller ${sellerId} after ensure attempt`,
+      );
+    }
+    return refetched;
   }
 
   /**

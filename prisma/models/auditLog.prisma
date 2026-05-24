@@ -1,6 +1,11 @@
 enum AuditEntityType {
   DELIVERY
   SALE
+  // CUSTOMER — used by the admin jar-balance adjustment endpoint
+  // (Phase 6 of docs/jar-balance-implementation-phases.plan.md). The
+  // value is added in Phase 1 ahead of the endpoint to avoid a separate
+  // enum migration later.
+  CUSTOMER
 }
 
 enum AuditAction {

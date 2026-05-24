@@ -43,15 +43,6 @@ export class DeliveryController {
     private readonly finishDayPreview: FinishDayPreviewService,
   ) {}
 
-  // Dark-launch gate for the Phase 1 Preview→Confirm endpoints. When the flag
-  // is off the routes behave as if they don't exist (404) so the legacy
-  // POST /finish-day stays the only path until preview is proven.
-  private assertPreviewEnabled() {
-    if (process.env.FINISH_DAY_PREVIEW !== 'true') {
-      throw new NotFoundException('Cannot POST this route');
-    }
-  }
-
   @Get()
   list(@CurrentUser() user: JwtPayload, @Query() q: ListDeliveryQueryDto) {
     return this.deliveries.list(user.sub, q);
@@ -98,7 +89,6 @@ export class DeliveryController {
     @CurrentUser() user: JwtPayload,
     @Body() dto: FinishDayPreviewDto,
   ) {
-    this.assertPreviewEnabled();
     return this.finishDayPreview.preview(user.sub, dto);
   }
 
@@ -112,7 +102,7 @@ export class DeliveryController {
     @Body() dto: FinishDayConfirmDto,
     @Headers('idempotency-key') idempotencyKeyHeader?: string,
   ) {
-    this.assertPreviewEnabled();
+    console.log("confirm");
     return this.finishDayBatch.confirm(
       user.sub,
       {

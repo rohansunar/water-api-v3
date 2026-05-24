@@ -121,9 +121,22 @@ export class PaymentService {
     });
   }
 
-  // Sets `Invoice.paidAt` once cumulative payments cover its total.
-  // Runs inside the caller's transaction so the flag and the payment
-  // that triggered it commit together.
+  // Sets `Invoice.paidAt` once cumulative payments cover its total, and
+  // (Phase 5) returns the period's `jarsReturned` to `Customer.jarBalance`.
+  //
+  // WHY pair the jarBalance write with `paidAt`:
+  //  - We pick "full settlement" rather than "first payment" so jarBalance
+  //    moves at most ONCE per invoice. Partial-payment-then-abandoned
+  //    invoices cannot leave a stale jar-credit on the customer.
+  //  - Doing it in the same tx as the `paidAt` flip means the two facts
+  //    ("invoice closed" + "jarBalance reconciled") commit atomically.
+  //  - We trust `invoice.jarsReturned` (snapshot frozen at generation by
+  //    InvoiceService Phase 4) rather than re-aggregating Delivery rows,
+  //    so a delivery edited after billing cannot retroactively change the
+  //    adjustment.
+  //
+  // Runs inside the caller's transaction so the flag, the jarBalance
+  // decrement and the payment that triggered them commit together.
   private async markInvoiceIfFullyPaid(
     tx: Prisma.TransactionClient,
     invoiceId: string,
@@ -142,6 +155,15 @@ export class PaymentService {
         where: { id: invoiceId },
         data: { paidAt: new Date() },
       });
+      // `jarsReturned === 0` is the common case (delivery-less customers
+      // and invoices generated pre-Phase-1). Skip the write so we don't
+      // emit no-op UPDATEs on the hot payment path.
+      if (invoice.jarsReturned > 0) {
+        await tx.customer.update({
+          where: { id: invoice.customerId },
+          data: { jarBalance: { decrement: invoice.jarsReturned } },
+        });
+      }
     }
   }
 }
