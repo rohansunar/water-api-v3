@@ -39,7 +39,11 @@ export class AdminProductSaleService {
         take: params.limit,
         include: {
           product: { select: { id: true, name: true } },
-          customer: { select: { id: true, name: true, phone: true } },
+          // customerCode included so admin sale rows show the seller's
+          // Excel-style customer ID alongside name/phone.
+          customer: {
+            select: { id: true, customerCode: true, name: true, phone: true },
+          },
           rider: { select: { id: true, name: true, phone: true } },
           seller: {
             select: { id: true, businessName: true, ownerName: true },

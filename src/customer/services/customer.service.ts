@@ -10,10 +10,18 @@ import { AuditLogService } from '../../audit-log/services/audit-log.service';
 import type { AuditActor } from '../../audit-log/audit-log.types';
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { resolvePagination } from '../../utils/pagination.util';
+import {
+  customerCodeConflictReason,
+  translateCustomerCodeConflict,
+} from '../customer.errors';
 import { AdjustJarBalanceDto } from '../dto/adjust-jar-balance.dto';
 import { CreateCustomerDto } from '../dto/create-customer.dto';
 import { ListCustomerQueryDto } from '../dto/list-customer.dto';
 import { UpdateCustomerDto } from '../dto/update-customer.dto';
+import {
+  CUSTOMER_CODE_REGEX,
+  allocateCustomerCode,
+} from './customer-code.util';
 
 const CSV_COLUMNS = [
   'name',
@@ -26,6 +34,7 @@ const CSV_COLUMNS = [
   'pricePerJar',
   'deliveryDayAndAreaId',
   'routeOrder',
+  'customerCode',
 ] as const;
 
 const PHONE_REGEX = /^\+?[1-9]\d{7,14}$/;
@@ -46,9 +55,26 @@ export class CustomerService {
 
   async create(sellerId: string, dto: CreateCustomerDto) {
     if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
-    return this.prisma.customer.create({
-      data: { ...dto, sellerId },
-    });
+
+    // Empty/whitespace manual code is treated as "not provided" so the
+    // auto-gen path can still fire (locked decision 5).
+    const manualCode = dto.customerCode?.trim() || null;
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const customerCode =
+          manualCode ??
+          (dto.deliveryDayAndAreaId
+            ? await allocateCustomerCode(tx, dto.deliveryDayAndAreaId)
+            : null);
+
+        return tx.customer.create({
+          data: { ...dto, customerCode, sellerId },
+        });
+      });
+    } catch (err) {
+      throw translateCustomerCodeConflict(err);
+    }
   }
 
   async list(sellerId: string, query: ListCustomerQueryDto = {}) {
@@ -69,6 +95,7 @@ export class CustomerService {
         { name: { contains: search, mode: 'insensitive' } },
         { nameLocal: { contains: search, mode: 'insensitive' } },
         { phone: { contains: search, mode: 'insensitive' } },
+        { customerCode: { contains: search, mode: 'insensitive' } },
       ];
     }
 
@@ -81,6 +108,7 @@ export class CustomerService {
         select: {
           id: true,
           sellerId: true,
+          customerCode: true,
           name: true,
           nameLocal: true,
           phone: true,
@@ -99,6 +127,7 @@ export class CustomerService {
       data: data.map((c) => ({
         id: c.id,
         sellerId: c.sellerId,
+        customerCode: c.customerCode,
         name: c.name,
         nameLocal: c.nameLocal,
         phone: c.phone,
@@ -128,7 +157,11 @@ export class CustomerService {
   async update(sellerId: string, id: string, dto: UpdateCustomerDto) {
     await this.assertOwned(sellerId, id);
     if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
-    return this.prisma.customer.update({ where: { id }, data: dto });
+    try {
+      return await this.prisma.customer.update({ where: { id }, data: dto });
+    } catch (err) {
+      throw translateCustomerCodeConflict(err);
+    }
   }
 
   async softDelete(sellerId: string, id: string) {
@@ -227,7 +260,11 @@ export class CustomerService {
     if (records.length === 0)
       throw new BadRequestException('CSV has no data rows');
 
-    const valid: Prisma.CustomerCreateManyInput[] = [];
+    type ValidRow = {
+      rowNum: number;
+      data: Omit<Prisma.CustomerCreateManyInput, 'sellerId'>;
+    };
+    const valid: ValidRow[] = [];
     const errors: RowError[] = [];
 
     records.forEach((raw, idx) => {
@@ -237,13 +274,31 @@ export class CustomerService {
         errors.push({ row: rowNum, reason: row.error });
         return;
       }
-      valid.push({ ...row, sellerId });
+      valid.push({ rowNum, data: row });
     });
 
+    // Per-row mini-transactions instead of one big tx: a P2002 from a
+    // duplicate customerCode aborts the connection's tx state in
+    // Postgres, so a shared tx would kill every subsequent row. Each
+    // row still gets its own atomic { allocate seq + create customer }
+    // pair, which is the only invariant that matters here.
     let created = 0;
-    if (valid.length > 0) {
-      const result = await this.prisma.customer.createMany({ data: valid });
-      created = result.count;
+    for (const { rowNum, data } of valid) {
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          const customerCode =
+            data.customerCode ??
+            (data.deliveryDayAndAreaId
+              ? await allocateCustomerCode(tx, data.deliveryDayAndAreaId)
+              : null);
+          await tx.customer.create({
+            data: { ...data, customerCode, sellerId },
+          });
+        });
+        created++;
+      } catch (err) {
+        errors.push({ row: rowNum, reason: customerCodeConflictReason(err) });
+      }
     }
 
     return {
@@ -321,6 +376,14 @@ export class CustomerService {
     if (routeOrder !== undefined) {
       if (routeOrder < 0) return { error: 'routeOrder must be >= 0' };
       data.routeOrder = routeOrder;
+    }
+
+    const customerCode = raw.customerCode?.trim();
+    if (customerCode) {
+      if (!CUSTOMER_CODE_REGEX.test(customerCode)) {
+        return { error: 'customerCode must match ^[A-Za-z0-9-]{1,32}$' };
+      }
+      data.customerCode = customerCode;
     }
 
     return data;

@@ -12,6 +12,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { CUSTOMER_CODE_REGEX } from '../services/customer-code.util';
 
 export class UpdateCustomerDto {
   @IsOptional()
@@ -19,6 +20,13 @@ export class UpdateCustomerDto {
   @MinLength(2)
   @MaxLength(80)
   name?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(CUSTOMER_CODE_REGEX, {
+    message: 'customerCode must match ^[A-Za-z0-9-]{1,32}$',
+  })
+  customerCode?: string;
 
   @IsOptional()
   @IsString()

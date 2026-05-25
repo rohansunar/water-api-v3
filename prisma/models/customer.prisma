@@ -2,6 +2,7 @@ model Customer {
   id              String      @id @default(uuid())
   sellerId        String
   riderId         String?
+  customerCode    String?
   name            String
   nameLocal       String?
   phone           String
@@ -25,6 +26,10 @@ model Customer {
   invoices           Invoice[]
   payments           Payment[]
 
+  // Uniqueness is per seller; Postgres treats NULLs as distinct so multiple
+  // legacy rows with NULL customerCode coexist. Violations are translated to
+  // a 409 by translateCustomerCodeConflict.
+  @@unique([sellerId, customerCode])
   @@index([sellerId, deliveryDayAndAreaId, routeOrder])
   @@index([sellerId, isActive])
   @@index([sellerId, phone])

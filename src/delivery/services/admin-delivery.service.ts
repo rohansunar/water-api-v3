@@ -42,9 +42,12 @@ export class AdminDeliveryService {
         skip: params.skip,
         take: params.limit,
         include: {
+          // customerCode included so admin delivery rows show the
+          // seller's Excel-style customer ID alongside name/phone.
           customer: {
             select: {
               id: true,
+              customerCode: true,
               name: true,
               phone: true,
               deliveryDayAndAreaId: true,

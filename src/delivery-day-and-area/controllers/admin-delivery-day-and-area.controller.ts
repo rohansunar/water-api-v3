@@ -15,6 +15,7 @@ import { AdminDeliveryDayAndAreaService } from '../services/admin-delivery-day-a
 import { AdminCreateDeliveryDayAndAreaDto } from '../dto/admin-create-delivery-day-and-area.dto';
 import { AdminListDeliveryDayAndAreaQueryDto } from '../dto/admin-list-delivery-day-and-area.dto';
 import { AdminUpdateDeliveryDayAndAreaDto } from '../dto/admin-update-delivery-day-and-area.dto';
+import { SetCustomerCodeSeqDto } from '../dto/set-customer-code-seq.dto';
 
 @Controller('admin/delivery-days-and-areas')
 @Roles(ADMIN_ROLE)
@@ -42,6 +43,17 @@ export class AdminDeliveryDayAndAreaController {
     @Body() dto: AdminUpdateDeliveryDayAndAreaDto,
   ) {
     return this.service.update(id, dto);
+  }
+
+  // PATCH /admin/delivery-days-and-areas/:id/customer-code-seq
+  // Admin mirror of the seller endpoint. See
+  // `DeliveryDayAndAreaController.setCustomerCodeSeq`.
+  @Patch(':id/customer-code-seq')
+  setCustomerCodeSeq(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetCustomerCodeSeqDto,
+  ) {
+    return this.service.setNextCustomerSeq(id, dto);
   }
 
   @Delete(':id')

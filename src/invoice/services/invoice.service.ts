@@ -22,7 +22,13 @@ export class InvoiceService {
     return this.prisma.invoice.findMany({
       where,
       orderBy: [{ month: 'desc' }, { createdAt: 'desc' }],
-      include: { customer: { select: { id: true, name: true, phone: true } } },
+      // customerCode included so invoice list/PDF/WhatsApp templates can
+      // show the seller's Excel-style ID without re-fetching Customer.
+      include: {
+        customer: {
+          select: { id: true, customerCode: true, name: true, phone: true },
+        },
+      },
       take: 500,
     });
   }
@@ -64,7 +70,8 @@ export class InvoiceService {
       where: { sellerId, customerId, month: { gte: fromMonth } },
       orderBy: { month: 'desc' },
       include: {
-        customer: { select: { name: true } },
+        // customerCode kept alongside name for header/title rendering.
+        customer: { select: { customerCode: true, name: true } },
         payments: { orderBy: { createdAt: 'desc' } },
       },
     });
@@ -305,7 +312,11 @@ export class InvoiceService {
         },
         update: invoiceData,
         include: {
-          customer: { select: { id: true, name: true, phone: true } },
+          // customerCode returned so the generate response carries the
+          // ID a seller would reconcile against their Excel sheet.
+          customer: {
+            select: { id: true, customerCode: true, name: true, phone: true },
+          },
         },
       });
 

@@ -1,5 +1,10 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { AuditAction, AuditActorRole, AuditEntityType } from '@prisma/client';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  AuditAction,
+  AuditActorRole,
+  AuditEntityType,
+  Prisma,
+} from '@prisma/client';
 import { CustomerService } from './customer.service';
 import type { AuditLogService } from '../../audit-log/services/audit-log.service';
 import type { PrismaService } from '../../prisma/services/prisma.service';
@@ -245,5 +250,346 @@ describe('CustomerService.adjustJarBalance', () => {
 
     const event = (auditLog.record as jest.Mock).mock.calls[0][0];
     expect(event.snapshot.reason).toBe('manual sync');
+  });
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// Phase 7 — tests for the customerCode (area-wise ID) feature.
+//
+// Behaviours under test (see docs/customer-id-area-wise.api-v1.plan.md):
+//   • create: manual code wins; else auto-gen when area has prefix; else null;
+//             P2002 on (sellerId, customerCode) → 409 ConflictException.
+//   • update: manual edit allowed; P2002 → 409; area change preserves code.
+//   • list:   `search` matches customerCode; response carries customerCode.
+//   • bulkUploadCsv: per-row tx with the same auto-gen rules; row-level
+//                    failure messages on conflict.
+// ────────────────────────────────────────────────────────────────────────────
+
+const noopAudit = (): AuditLogService =>
+  ({
+    record: jest.fn().mockResolvedValue(undefined),
+    recordMany: jest.fn().mockResolvedValue(undefined),
+  }) as unknown as AuditLogService;
+
+// Builds a Prisma mock that supports BOTH transaction shapes:
+//   • array form (used by list)            → resolves Promise.all
+//   • interactive callback (used by create/update/bulk) → invokes with `tx`
+type CodeTx = {
+  customer: { create: jest.Mock };
+  deliveryDayAndArea: { findUnique: jest.Mock; update: jest.Mock };
+};
+
+const makeCodeSut = (opts?: {
+  /** stub for the per-area prefix lookup inside allocateCustomerCode */
+  area?: { codePrefix: string | null } | null;
+  /** stub for the post-increment nextCustomerSeq returned by update */
+  nextSeq?: number;
+  /** if set, customer.create throws this error (e.g. simulated P2002) */
+  createError?: unknown;
+  /** value tx.customer.create resolves to on success */
+  createResult?: unknown;
+  /** root prisma.customer.update behaviour */
+  customerUpdate?: jest.Mock;
+  /** root prisma.customer.findFirst behaviour (assertOwned) */
+  customerFindFirst?: jest.Mock;
+}) => {
+  const tx: CodeTx = {
+    customer: {
+      create: opts?.createError
+        ? jest.fn().mockRejectedValue(opts.createError)
+        : jest.fn().mockResolvedValue(opts?.createResult ?? { id: 'c1' }),
+    },
+    deliveryDayAndArea: {
+      findUnique: jest.fn().mockResolvedValue(opts?.area ?? null),
+      update: jest
+        .fn()
+        .mockResolvedValue({ nextCustomerSeq: opts?.nextSeq ?? 0 }),
+    },
+  };
+
+  const prisma = {
+    customer: {
+      findFirst:
+        opts?.customerFindFirst ?? jest.fn().mockResolvedValue({ id: 'c1' }),
+      update: opts?.customerUpdate ?? jest.fn().mockResolvedValue({}),
+    },
+    $transaction: jest.fn(async (input: unknown) => {
+      if (typeof input === 'function') {
+        return (input as (t: CodeTx) => unknown)(tx);
+      }
+      return Promise.all(input as Promise<unknown>[]);
+    }),
+  } as unknown as PrismaService;
+
+  return { sut: new CustomerService(prisma, noopAudit()), prisma, tx };
+};
+
+// Factory for a realistic P2002 instance so the translator's
+// `instanceof` check passes. The minimum meta required is `target`.
+const makeP2002 = (target: string[]) =>
+  new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+    code: 'P2002',
+    clientVersion: 'test',
+    meta: { target },
+  });
+
+describe('CustomerService.create — customerCode', () => {
+  const baseDto = {
+    name: 'Ramesh',
+    phone: '+911234567890',
+    deliveryDayAndAreaId: 'a1',
+  };
+
+  it('saves a manually-supplied customerCode verbatim (after trim)', async () => {
+    const { sut, tx } = makeCodeSut({ area: { codePrefix: 'P' }, nextSeq: 2 });
+
+    await sut.create('s1', { ...baseDto, customerCode: '  P0042  ' });
+
+    expect(tx.customer.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ customerCode: 'P0042', sellerId: 's1' }),
+    });
+    // Manual code path MUST short-circuit the allocator — no sequence burn.
+    expect(tx.deliveryDayAndArea.update).not.toHaveBeenCalled();
+  });
+
+  it('auto-generates customerCode when code missing and area has a prefix', async () => {
+    const { sut, tx } = makeCodeSut({ area: { codePrefix: 'P' }, nextSeq: 2 });
+
+    await sut.create('s1', baseDto);
+
+    expect(tx.customer.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ customerCode: 'P0001' }),
+    });
+  });
+
+  it('leaves customerCode null when the area has no prefix', async () => {
+    const { sut, tx } = makeCodeSut({ area: { codePrefix: null } });
+
+    await sut.create('s1', baseDto);
+
+    expect(tx.customer.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ customerCode: null }),
+    });
+  });
+
+  it('leaves customerCode null when no area at all is provided', async () => {
+    const { sut, tx } = makeCodeSut();
+
+    await sut.create('s1', { name: 'Ramesh', phone: '+911234567890' });
+
+    expect(tx.customer.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ customerCode: null }),
+    });
+    // findUnique should never run when there's no areaId to look up.
+    expect(tx.deliveryDayAndArea.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('treats whitespace-only customerCode as "not provided" and falls back to auto-gen', async () => {
+    const { sut, tx } = makeCodeSut({ area: { codePrefix: 'P' }, nextSeq: 2 });
+
+    await sut.create('s1', { ...baseDto, customerCode: '   ' });
+
+    expect(tx.customer.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ customerCode: 'P0001' }),
+    });
+  });
+
+  it('translates a P2002 on customerCode into a 409 ConflictException', async () => {
+    const { sut } = makeCodeSut({
+      area: { codePrefix: 'P' },
+      nextSeq: 2,
+      createError: makeP2002(['sellerId', 'customerCode']),
+    });
+
+    await expect(sut.create('s1', baseDto)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+  });
+
+  it('passes through non-customerCode P2002 errors (e.g. some other constraint)', async () => {
+    // Defence: only conflicts on the customerCode target translate. Any
+    // other future unique constraint must surface its original error so
+    // tests upstream can detect it.
+    const err = makeP2002(['someOtherField']);
+    const { sut } = makeCodeSut({ area: { codePrefix: 'P' }, nextSeq: 2, createError: err });
+
+    await expect(sut.create('s1', baseDto)).rejects.toBe(err);
+  });
+});
+
+describe('CustomerService.update — customerCode', () => {
+  it('translates a P2002 on customerCode into a 409 ConflictException', async () => {
+    const customerUpdate = jest
+      .fn()
+      .mockRejectedValue(makeP2002(['sellerId', 'customerCode']));
+    const { sut } = makeCodeSut({ customerUpdate });
+
+    await expect(
+      sut.update('s1', 'c1', { customerCode: 'P0042' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('does not touch customerCode when the dto omits it (area-change keeps code)', async () => {
+    const customerUpdate = jest.fn().mockResolvedValue({});
+    const { sut } = makeCodeSut({ customerUpdate });
+
+    await sut.update('s1', 'c1', { deliveryDayAndAreaId: 'a2' });
+
+    // The plan's locked decision 6: changing area must NOT rewrite the
+    // existing code. The service simply passes `dto` through to Prisma,
+    // and `dto` here has no customerCode key — so the column is untouched.
+    expect(customerUpdate).toHaveBeenCalledWith({
+      where: { id: 'c1' },
+      data: { deliveryDayAndAreaId: 'a2' },
+    });
+  });
+});
+
+describe('CustomerService.list — customerCode', () => {
+  // Builds a list-only sut (the original `makeSut` helper is local to the
+  // describe above, so we re-build inline to keep concerns separated).
+  const makeListSut = (data: unknown[] = []) => {
+    const prisma = {
+      customer: {
+        findMany: jest.fn().mockResolvedValue(data),
+        count: jest.fn().mockResolvedValue(data.length),
+      },
+      $transaction: jest.fn(async (promises: Promise<unknown>[]) =>
+        Promise.all(promises),
+      ),
+    } as unknown as PrismaService;
+    return { sut: new CustomerService(prisma, noopAudit()), prisma };
+  };
+
+  it('selects customerCode and adds it to the search OR clause', async () => {
+    const { sut, prisma } = makeListSut([]);
+
+    await sut.list('s1', { search: 'P0001' });
+
+    const call = (prisma.customer.findMany as jest.Mock).mock.calls[0][0];
+    expect(call.select.customerCode).toBe(true);
+    expect(call.where.OR).toEqual(
+      expect.arrayContaining([
+        { customerCode: { contains: 'P0001', mode: 'insensitive' } },
+      ]),
+    );
+  });
+
+  it('echoes customerCode in the mapped response row', async () => {
+    const row = {
+      id: 'c1',
+      sellerId: 's1',
+      customerCode: 'P0001',
+      name: 'A',
+      nameLocal: null,
+      phone: '+911234567890',
+      defaultQuantity: 1,
+      pricePerJar: '30.00',
+      jarBalance: 0,
+      balance: '0.00',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      deliveryDayAndArea: { name: 'Mon - Area' },
+    };
+    const { sut } = makeListSut([row]);
+
+    const res = await sut.list('s1', {});
+
+    expect(res.data[0]).toEqual(expect.objectContaining({ customerCode: 'P0001' }));
+  });
+});
+
+describe('CustomerService.bulkUploadCsv — customerCode', () => {
+  // CSV with header row + data row. The service reads the buffer directly.
+  const csv = (rows: string[]) => Buffer.from(rows.join('\n'));
+
+  it('persists a row-supplied customerCode verbatim', async () => {
+    const { sut, tx } = makeCodeSut({ area: { codePrefix: 'P' }, nextSeq: 2 });
+
+    const result = await sut.bulkUploadCsv(
+      's1',
+      csv([
+        'name,phone,deliveryDayAndAreaId,customerCode',
+        'Ramesh,+911234567890,11111111-1111-1111-1111-111111111111,P0042',
+      ]),
+    );
+
+    expect(result.created).toBe(1);
+    expect(result.failed).toBe(0);
+    expect(tx.customer.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ customerCode: 'P0042' }),
+    });
+  });
+
+  it('auto-generates customerCode for rows missing it when the area has a prefix', async () => {
+    const { sut, tx } = makeCodeSut({ area: { codePrefix: 'P' }, nextSeq: 2 });
+
+    await sut.bulkUploadCsv(
+      's1',
+      csv([
+        'name,phone,deliveryDayAndAreaId',
+        'Ramesh,+911234567890,11111111-1111-1111-1111-111111111111',
+      ]),
+    );
+
+    expect(tx.customer.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ customerCode: 'P0001' }),
+    });
+  });
+
+  it('reports a row-level error when create throws P2002 (and continues the batch)', async () => {
+    // First row rejected with a P2002; second row succeeds because each
+    // row runs in its own mini-transaction (the source-file design note).
+    const tx: CodeTx = {
+      customer: {
+        create: jest
+          .fn()
+          .mockRejectedValueOnce(makeP2002(['sellerId', 'customerCode']))
+          .mockResolvedValueOnce({ id: 'c2' }),
+      },
+      deliveryDayAndArea: {
+        findUnique: jest.fn().mockResolvedValue({ codePrefix: 'P' }),
+        update: jest.fn().mockResolvedValue({ nextCustomerSeq: 2 }),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn(async (input: unknown) =>
+        typeof input === 'function'
+          ? (input as (t: CodeTx) => unknown)(tx)
+          : Promise.all(input as Promise<unknown>[]),
+      ),
+    } as unknown as PrismaService;
+    const sut = new CustomerService(prisma, noopAudit());
+
+    const result = await sut.bulkUploadCsv(
+      's1',
+      csv([
+        'name,phone,deliveryDayAndAreaId,customerCode',
+        'Ramesh,+911234567890,11111111-1111-1111-1111-111111111111,P0001',
+        'Suresh,+911234567891,11111111-1111-1111-1111-111111111111,P0002',
+      ]),
+    );
+
+    expect(result.created).toBe(1);
+    expect(result.failed).toBe(1);
+    expect(result.errors[0]).toEqual({
+      row: 2,
+      reason: 'customerCode already exists for this seller',
+    });
+  });
+
+  it('rejects rows whose customerCode does not match the regex', async () => {
+    const { sut } = makeCodeSut({ area: { codePrefix: 'P' }, nextSeq: 2 });
+
+    const result = await sut.bulkUploadCsv(
+      's1',
+      csv([
+        'name,phone,deliveryDayAndAreaId,customerCode',
+        'Ramesh,+911234567890,11111111-1111-1111-1111-111111111111,bad code!',
+      ]),
+    );
+
+    expect(result.created).toBe(0);
+    expect(result.failed).toBe(1);
+    expect(result.errors[0].reason).toMatch(/customerCode/i);
   });
 });

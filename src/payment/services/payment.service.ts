@@ -37,7 +37,13 @@ export class PaymentService {
     return this.prisma.payment.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      include: { customer: { select: { id: true, name: true, phone: true } } },
+      // customerCode included so payment list rows can display the
+      // seller's Excel-style ID inline.
+      include: {
+        customer: {
+          select: { id: true, customerCode: true, name: true, phone: true },
+        },
+      },
       take: 500,
     });
   }

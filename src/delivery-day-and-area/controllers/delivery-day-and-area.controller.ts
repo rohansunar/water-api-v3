@@ -14,6 +14,7 @@ import { Roles } from '../../auth/decorators/roles.decorator';
 import type { JwtPayload } from '../../auth/auth.types';
 import { DeliveryDayAndAreaService } from '../services/delivery-day-and-area.service';
 import { CreateDeliveryDayAndAreaDto } from '../dto/create-delivery-day-and-area.dto';
+import { SetCustomerCodeSeqDto } from '../dto/set-customer-code-seq.dto';
 import { UpdateDeliveryDayAndAreaDto } from '../dto/update-delivery-day-and-area.dto';
 
 @Controller('seller/delivery-days-and-areas')
@@ -41,6 +42,19 @@ export class DeliveryDayAndAreaController {
     @Body() dto: UpdateDeliveryDayAndAreaDto,
   ) {
     return this.service.update(user.sub, id, dto);
+  }
+
+  // PATCH /seller/delivery-days-and-areas/:id/customer-code-seq
+  // Resets the next customerCode sequence number for this area —
+  // typically used right after an Excel-import seeding so future
+  // auto-gens continue from the right number.
+  @Patch(':id/customer-code-seq')
+  setCustomerCodeSeq(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetCustomerCodeSeqDto,
+  ) {
+    return this.service.setNextCustomerSeq(user.sub, id, dto);
   }
 
   @Delete(':id')

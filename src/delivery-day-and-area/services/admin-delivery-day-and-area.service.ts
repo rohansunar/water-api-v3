@@ -5,6 +5,7 @@ import { translateUniqueViolation } from '../delivery-day-and-area.errors';
 import { AdminCreateDeliveryDayAndAreaDto } from '../dto/admin-create-delivery-day-and-area.dto';
 import { AdminListDeliveryDayAndAreaQueryDto } from '../dto/admin-list-delivery-day-and-area.dto';
 import { AdminUpdateDeliveryDayAndAreaDto } from '../dto/admin-update-delivery-day-and-area.dto';
+import { SetCustomerCodeSeqDto } from '../dto/set-customer-code-seq.dto';
 
 @Injectable()
 export class AdminDeliveryDayAndAreaService {
@@ -13,7 +14,11 @@ export class AdminDeliveryDayAndAreaService {
   async create(dto: AdminCreateDeliveryDayAndAreaDto) {
     try {
       return await this.prisma.deliveryDayAndArea.create({
-        data: { sellerId: dto.sellerId, name: dto.name },
+        data: {
+          sellerId: dto.sellerId,
+          name: dto.name,
+          codePrefix: dto.codePrefix,
+        },
       });
     } catch (err) {
       throw translateUniqueViolation(err);
@@ -42,6 +47,8 @@ export class AdminDeliveryDayAndAreaService {
   async update(id: string, dto: AdminUpdateDeliveryDayAndAreaDto) {
     await this.getOne(id);
     try {
+      // `data: dto` already carries codePrefix when present (additive
+      // field). No special handling needed — Prisma ignores undefined.
       return await this.prisma.deliveryDayAndArea.update({
         where: { id },
         data: dto,
@@ -49,6 +56,20 @@ export class AdminDeliveryDayAndAreaService {
     } catch (err) {
       throw translateUniqueViolation(err);
     }
+  }
+
+  /**
+   * Admin equivalent of the seller-facing `setNextCustomerSeq` — same
+   * semantics, no seller-scope check (admin can touch any area). See
+   * `DeliveryDayAndAreaService.setNextCustomerSeq` for the rationale.
+   */
+  async setNextCustomerSeq(id: string, dto: SetCustomerCodeSeqDto) {
+    await this.getOne(id);
+    return this.prisma.deliveryDayAndArea.update({
+      where: { id },
+      data: { nextCustomerSeq: dto.next },
+      select: { id: true, nextCustomerSeq: true },
+    });
   }
 
   async softDelete(id: string) {

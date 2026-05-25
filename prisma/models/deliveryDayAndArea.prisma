@@ -1,9 +1,13 @@
 model DeliveryDayAndArea {
-  id        String   @id @default(uuid())
-  sellerId  String
-  name      String
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
+  id              String   @id @default(uuid())
+  sellerId        String
+  name            String
+  // Optional auto-gen prefix for Customer.customerCode in this area
+  // (e.g. "P" → "P0001"). NULL = no auto-gen (manual entry only).
+  codePrefix      String?
+  nextCustomerSeq Int      @default(1)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
 
   seller    Seller     @relation(fields: [sellerId], references: [id])
   customers Customer[]
