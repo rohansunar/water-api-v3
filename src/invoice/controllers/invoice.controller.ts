@@ -19,7 +19,7 @@ import { InvoiceService } from '../services/invoice.service';
 @Controller('seller/invoices')
 @Roles(UserRole.SELLER)
 export class InvoiceController {
-  constructor(private readonly invoices: InvoiceService) {}
+  constructor(private readonly invoices: InvoiceService) { }
 
   @Get()
   list(@CurrentUser() user: JwtPayload, @Query() q: ListInvoiceQueryDto) {
@@ -44,17 +44,13 @@ export class InvoiceController {
     return this.invoices.getOne(user.sub, id);
   }
 
-  @Post('generate')
-  generate(@CurrentUser() user: JwtPayload, @Body() dto: GenerateInvoiceDto) {
-    return this.invoices.generate(user.sub, dto);
-  }
-
-  @Post('customer/:customerId/generate')
-  generateForCustomer(
-    @CurrentUser() user: JwtPayload,
-    @Param('customerId', ParseUUIDPipe) customerId: string,
-    @Body() dto: CustomerInvoiceQueryDto,
-  ) {
-    return this.invoices.generateForCustomer(user.sub, customerId, dto.month);
-  }
+    @Post('customer/:customerId/generate')
+    generateForCustomer(
+      @CurrentUser() user: JwtPayload,
+      @Param('customerId', ParseUUIDPipe) customerId: string,
+      @Body() dto: CustomerInvoiceQueryDto,
+    ) {
+      // Generate invoice for the previous month only (logic moved to service)
+      return this.invoices.generateForCustomer(user.sub, customerId, dto.month);
+    }
 }

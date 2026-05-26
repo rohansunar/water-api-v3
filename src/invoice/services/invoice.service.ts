@@ -6,12 +6,11 @@ import {
 import { PaymentType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { ensureEmptyJarProduct } from '../../product/jar-product.util';
-import { GenerateInvoiceDto } from '../dto/generate-invoice.dto';
 import { ListInvoiceQueryDto } from '../dto/list-invoice.dto';
 
 @Injectable()
 export class InvoiceService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   async list(sellerId: string, q: ListInvoiceQueryDto) {
     const where: Prisma.InvoiceWhereInput = { sellerId };
@@ -121,55 +120,35 @@ export class InvoiceService {
     };
   }
 
-  async generate(sellerId: string, dto: GenerateInvoiceDto) {
-    const month = dto.month ?? currentMonth();
-    const range = monthRange(month);
+   /**
+    * Generates invoice for the previous month only (ignoring any provided month).
+    * This ensures invoices are always generated for prior month's delivery/sales data.
+    * Example: If current month is May, generates April invoice.
+    */
+   async generateForCustomer(
+     sellerId: string,
+     customerId: string,
+     month?: string, // Parameter ignored - always use previous month
+   ) {
+     const customer = await this.prisma.customer.findFirst({
+       where: { id: customerId, sellerId },
+     });
+     if (!customer) throw new NotFoundException('Customer not found');
 
-    const customers = dto.customerId
-      ? await this.prisma.customer.findMany({
-          where: { id: dto.customerId, sellerId },
-        })
-      : await this.prisma.customer.findMany({
-          where: { sellerId, isActive: true },
-        });
-
-    if (dto.customerId && customers.length === 0) {
-      throw new NotFoundException('Customer not found');
-    }
-
-    const built = await Promise.all(
-      customers.map((c) => this.buildAndUpsert(sellerId, c.id, month, range)),
-    );
-    const invoices = built.filter(
-      (i): i is NonNullable<typeof i> => i !== null,
-    );
-    const skipped = built.length - invoices.length;
-    return { month, count: invoices.length, skipped, invoices };
-  }
-
-  async generateForCustomer(
-    sellerId: string,
-    customerId: string,
-    month?: string,
-  ) {
-    const customer = await this.prisma.customer.findFirst({
-      where: { id: customerId, sellerId },
-    });
-    if (!customer) throw new NotFoundException('Customer not found');
-
-    const targetMonth = month ?? currentMonth();
-    const invoice = await this.buildAndUpsert(
-      sellerId,
-      customerId,
-      targetMonth,
-      monthRange(targetMonth),
-    );
-    return {
-      month: targetMonth,
-      generated: invoice !== null,
-      invoice,
-    };
-  }
+     // Always use previous month for delivery/sales invoicing
+     const targetMonth = monthsAgo(1);
+     const invoice = await this.buildAndUpsert(
+       sellerId,
+       customerId,
+       targetMonth,
+       monthRange(targetMonth),
+     );
+     return {
+       month: targetMonth,
+       generated: invoice !== null,
+       invoice,
+     };
+   }
 
   /**
    * Builds (or refreshes) the monthly invoice for one customer and re-syncs
@@ -220,7 +199,7 @@ export class InvoiceService {
         }),
         this.prisma.customer.findUnique({
           where: { id: customerId },
-          select: { jarBalance: true },
+          select: { jarBalance: true, pricePerJar: true },
         }),
         this.prisma.product.findFirst({
           where: { sellerId, isJarProduct: true },
@@ -236,23 +215,31 @@ export class InvoiceService {
 
     const jarBalance = customer?.jarBalance ?? 0;
 
+    // Rate snapshot: frozen at generation time so each invoice row is
+    // self-auditable without a join back to the Product table.
+    const jarsDeliveryRate = customer!.pricePerJar;
+    const jarsOnHoldRate = jarPrice;
+
     const jarsDeliveryQuantity = deliveries.reduce((s, d) => s + d.quantity, 0);
-    const jarsDeliveryTotal = jarPrice.mul(jarsDeliveryQuantity);
-    const jarsReturned = deliveries.reduce((s, d) => s + d.emptyReturned, 0);
+    const jarsDeliveryTotal = jarsDeliveryRate.mul(jarsDeliveryQuantity);
 
     // Negative `jarBalance` means the customer returned more than they took
     // (a credit owed to them); we don't bill anything in that case.
     const jarsOnHoldQuantity = jarBalance > 0 ? jarBalance : 0;
-    const jarsOnHoldTotal = jarPrice.mul(jarsOnHoldQuantity);
+    const jarsOnHoldTotal = jarsOnHoldRate.mul(jarsOnHoldQuantity);
 
     const waterDeliveryTotal = deliveries.reduce(
       (s, d) => s.plus(d.unitPrice.mul(d.quantity)),
       new Prisma.Decimal(0),
     );
-    const productsTotal = sales.reduce(
+
+    // Product sales: quantity is number of distinct Sale line items.
+    const productsSoldQty = sales.length;
+    const productsSoldTotal = sales.reduce(
       (s, p) => s.plus(p.totalAmount),
       new Prisma.Decimal(0),
     );
+
     const previousBalance = prevUnpaid.reduce((s, inv) => {
       const paid = inv.payments.reduce(
         (p, x) => p.plus(x.amount),
@@ -262,15 +249,11 @@ export class InvoiceService {
     }, new Prisma.Decimal(0));
 
     const totalAmount = waterDeliveryTotal
-      .plus(productsTotal)
+      .plus(productsSoldTotal)
       .plus(jarsOnHoldTotal)
       .plus(previousBalance);
 
-    // Nothing billable and no carryover → no invoice. The customer's
-    // balance is left untouched (it is already whatever the existing
-    // invoices dictate; there is no new financial event to reflect).
-    // We now ALSO bill jars-on-hold even when there were zero deliveries
-    // (e.g. customer skipped the month but still holds N jars).
+    // Nothing billable and no carryover → no invoice.
     if (
       deliveries.length === 0 &&
       sales.length === 0 &&
@@ -280,20 +263,17 @@ export class InvoiceService {
       return null;
     }
 
-    // Phase 7 dropped the legacy `jarsQuantity` / `jarsTotal` columns.
-    // `jarsDeliveryQuantity` is the renamed jarsQuantity; the old
-    // `jarsTotal` (= water-delivery revenue) is no longer persisted —
-    // `totalAmount − productsTotal − jarsOnHoldTotal − previousBalance`
-    // reconstructs it if needed, but no consumer requires it post-cutover.
     const invoiceData = {
       periodFrom: from,
       periodTo,
       jarsDeliveryQuantity,
+      jarsDeliveryRate,
       jarsDeliveryTotal,
       jarsOnHoldQuantity,
+      jarsOnHoldRate,
       jarsOnHoldTotal,
-      jarsReturned,
-      productsTotal,
+      productsSoldQty,
+      productsSoldTotal,
       previousBalance,
       totalAmount,
     };
@@ -375,9 +355,9 @@ export class InvoiceService {
 
     const balance = latest
       ? latest.payments.reduce(
-          (bal, p) => bal.minus(p.amount),
-          latest.totalAmount,
-        )
+        (bal, p) => bal.minus(p.amount),
+        latest.totalAmount,
+      )
       : new Prisma.Decimal(0);
 
     await tx.customer.update({

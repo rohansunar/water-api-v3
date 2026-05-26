@@ -5,21 +5,14 @@ model Invoice {
   month           String
   periodFrom      DateTime  @db.Date
   periodTo        DateTime  @db.Date
-  // Jar breakdown (Phase 4): `jarsDelivery*` is informational only (priced
-  // at the seller's isJarProduct price). `jarsOnHold*` is the actual jar
-  // charge that contributes to `totalAmount`. `jarsReturned` is a frozen
-  // snapshot consumed by PaymentService on full settlement (Phase 5).
-  //
-  // Legacy `jarsQuantity` / `jarsTotal` were dropped in Phase 7 — their
-  // semantics live on as `jarsDeliveryQuantity` (same number) and
-  // `waterDeliveryTotal` (still computed in-service but no longer
-  // persisted; `totalAmount` minus the other components reconstructs it).
   jarsDeliveryQuantity Int     @default(0)
+  jarsDeliveryRate     Decimal @default(0.00) @db.Decimal(10, 2)
   jarsDeliveryTotal    Decimal @default(0.00) @db.Decimal(10, 2)
   jarsOnHoldQuantity   Int     @default(0)
+  jarsOnHoldRate       Decimal @default(0.00) @db.Decimal(10, 2)
   jarsOnHoldTotal      Decimal @default(0.00) @db.Decimal(10, 2)
-  jarsReturned         Int     @default(0)
-  productsTotal   Decimal   @default(0.00) @db.Decimal(10, 2)
+  productsSoldQty      Int     @default(0)
+  productsSoldTotal    Decimal @default(0.00) @db.Decimal(10, 2)
   previousBalance Decimal   @default(0.00) @db.Decimal(10, 2)
   adjustments     Decimal   @default(0.00) @db.Decimal(10, 2)
   adjustmentNote  String?

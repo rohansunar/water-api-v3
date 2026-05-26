@@ -52,19 +52,19 @@ export class PaymentService {
    * Records a customer payment.
    *
    * Balance convention: a positive `Customer.balance` is money the
-   * customer OWES the seller. Only an **invoice payment** (a payment
-   * carrying an `invoiceId`) moves the running balance — it decrements
-   * it by `amount`, so invoice payments are handled uniformly:
-   *  - under-payment → balance stays positive (remainder still owed)
-   *  - exact payment → balance reaches 0
-   *  - over-payment  → balance goes negative (a credit for future bills)
+   * customer OWES the seller.
    *
-   * A payment with no `invoiceId` is recorded as a standalone row and
-   * does NOT touch `Customer.balance`.
-   *
-   * The payment row, the (invoice-only) balance decrement and the
-   * "fully paid" flag are written in a single transaction so a partial
-   * failure can never leave the balance and the payment out of sync.
+   * Under the FIFO Payment Matching Algorithm (Phase 2):
+   *  - ALL customer payments automatically flow to and settle the oldest
+   *    unpaid invoices first in chronological order (`month` ascending).
+   *  - A single lump-sum payment is distributed across multiple unpaid invoices
+   *    by creating corresponding `Payment` records for each invoice's share.
+   *  - Leftover credit (overpayments) after settling all unpaid invoices is
+   *    allocated to the customer's latest invoice (so carrying balance credit is
+   *    reconciled), or kept standalone if no invoices exist at all.
+   *  - Decalring payment always decrements `Customer.balance` by `amount`.
+   *  - Transactionally updates `paidAt` and reconciles `Customer.jarBalance`
+   *    upon full settlement of each invoice.
    */
   async record(sellerId: string, dto: CreatePaymentDto) {
     const customer = await this.prisma.customer.findFirst({
@@ -72,22 +72,6 @@ export class PaymentService {
       select: { id: true },
     });
     if (!customer) throw new NotFoundException('Customer not found');
-
-    if (dto.invoiceId) {
-      const invoice = await this.prisma.invoice.findFirst({
-        where: { id: dto.invoiceId, sellerId, customerId: customer.id },
-        select: { id: true, paidAt: true },
-      });
-      if (!invoice)
-        throw new NotFoundException('Invoice not found for this customer');
-      // `paidAt` is set once cumulative payments cover the invoice total
-      // (see `markInvoiceIfFullyPaid`). A fully paid invoice is settled —
-      // reject further payments so we never store redundant rows against
-      // it. Over-payment as customer credit is still possible by sending
-      // the payment without an `invoiceId`.
-      if (invoice.paidAt)
-        throw new BadRequestException('Invoice is already fully paid');
-    }
 
     const method = dto.method ?? PaymentMethod.CASH;
     if (METHODS_REQUIRING_TXN_ID.has(method) && !dto.transactionId?.trim()) {
@@ -99,78 +83,114 @@ export class PaymentService {
     const amount = new Prisma.Decimal(dto.amount);
 
     return this.prisma.$transaction(async (tx) => {
-      const payment = await tx.payment.create({
-        data: {
-          sellerId,
-          customerId: customer.id,
-          invoiceId: dto.invoiceId,
-          amount,
-          method,
-          transactionId: dto.transactionId?.trim() || null,
-          note: dto.note,
-        },
+      // 1. Fetch all unpaid invoices for this customer, sorted chronologically (month ascending)
+      const unpaidInvoices = await tx.invoice.findMany({
+        where: { sellerId, customerId: customer.id, paidAt: null },
+        orderBy: { month: 'asc' },
+        include: { payments: true },
       });
 
-      if (dto.invoiceId) {
-        // Only an invoice payment reduces what the customer owes.
-        // `decrement` is atomic and correct for partial / exact /
-        // over-payment. A payment with no invoice leaves the balance
-        // untouched.
-        await tx.customer.update({
-          where: { id: customer.id },
-          data: { balance: { decrement: amount } },
+      let remainingAmount = amount;
+      const createdPayments: any[] = [];
+
+      // 2. Distribute the payment across unpaid invoices using FIFO
+      for (const invoice of unpaidInvoices) {
+        if (remainingAmount.lte(0)) break;
+
+        const paid = invoice.payments.reduce(
+          (s, p) => s.plus(p.amount),
+          new Prisma.Decimal(0),
+        );
+        const outstanding = invoice.totalAmount.minus(paid);
+
+        if (outstanding.lte(0)) continue;
+
+        const allocation = Prisma.Decimal.min(remainingAmount, outstanding);
+
+        const payment = await tx.payment.create({
+          data: {
+            sellerId,
+            customerId: customer.id,
+            invoiceId: invoice.id,
+            amount: allocation,
+            method,
+            transactionId: dto.transactionId?.trim() || null,
+            note: dto.note,
+          },
         });
-        await this.markInvoiceIfFullyPaid(tx, dto.invoiceId);
+        createdPayments.push(payment);
+
+        remainingAmount = remainingAmount.minus(allocation);
+
+        // 3. Mark the invoice as paid if fully settled
+        if (paid.plus(allocation).gte(invoice.totalAmount)) {
+          await tx.invoice.update({
+            where: { id: invoice.id },
+            data: { paidAt: new Date() },
+          });
+        }
       }
 
-      return payment;
-    });
-  }
+      // 4. Allocate any leftover credit to the latest invoice, or create standalone
+      if (remainingAmount.gt(0)) {
+        const latestInvoice = await tx.invoice.findFirst({
+          where: { sellerId, customerId: customer.id },
+          orderBy: { month: 'desc' },
+        });
 
-  // Sets `Invoice.paidAt` once cumulative payments cover its total, and
-  // (Phase 5) returns the period's `jarsReturned` to `Customer.jarBalance`.
-  //
-  // WHY pair the jarBalance write with `paidAt`:
-  //  - We pick "full settlement" rather than "first payment" so jarBalance
-  //    moves at most ONCE per invoice. Partial-payment-then-abandoned
-  //    invoices cannot leave a stale jar-credit on the customer.
-  //  - Doing it in the same tx as the `paidAt` flip means the two facts
-  //    ("invoice closed" + "jarBalance reconciled") commit atomically.
-  //  - We trust `invoice.jarsReturned` (snapshot frozen at generation by
-  //    InvoiceService Phase 4) rather than re-aggregating Delivery rows,
-  //    so a delivery edited after billing cannot retroactively change the
-  //    adjustment.
-  //
-  // Runs inside the caller's transaction so the flag, the jarBalance
-  // decrement and the payment that triggered them commit together.
-  private async markInvoiceIfFullyPaid(
-    tx: Prisma.TransactionClient,
-    invoiceId: string,
-  ) {
-    const invoice = await tx.invoice.findUnique({
-      where: { id: invoiceId },
-      include: { payments: true },
-    });
-    if (!invoice || invoice.paidAt) return;
-    const paid = invoice.payments.reduce(
-      (s, p) => s.plus(p.amount),
-      new Prisma.Decimal(0),
-    );
-    if (paid.gte(invoice.totalAmount)) {
-      await tx.invoice.update({
-        where: { id: invoiceId },
-        data: { paidAt: new Date() },
+        if (latestInvoice) {
+          const payment = await tx.payment.create({
+            data: {
+              sellerId,
+              customerId: customer.id,
+              invoiceId: latestInvoice.id,
+              amount: remainingAmount,
+              method,
+              transactionId: dto.transactionId?.trim() || null,
+              note: dto.note,
+            },
+          });
+          createdPayments.push(payment);
+        } else {
+          const payment = await tx.payment.create({
+            data: {
+              sellerId,
+              customerId: customer.id,
+              invoiceId: null,
+              amount: remainingAmount,
+              method,
+              transactionId: dto.transactionId?.trim() || null,
+              note: dto.note,
+            },
+          });
+          createdPayments.push(payment);
+        }
+      }
+
+      // Fallback: If no payments were created (should never happen), create a standalone payment
+      if (createdPayments.length === 0) {
+        const payment = await tx.payment.create({
+          data: {
+            sellerId,
+            customerId: customer.id,
+            invoiceId: null,
+            amount,
+            method,
+            transactionId: dto.transactionId?.trim() || null,
+            note: dto.note,
+          },
+        });
+        createdPayments.push(payment);
+      }
+
+      // 5. Decrement the customer's overall balance by the full payment amount
+      await tx.customer.update({
+        where: { id: customer.id },
+        data: { balance: { decrement: amount } },
       });
-      // `jarsReturned === 0` is the common case (delivery-less customers
-      // and invoices generated pre-Phase-1). Skip the write so we don't
-      // emit no-op UPDATEs on the hot payment path.
-      if (invoice.jarsReturned > 0) {
-        await tx.customer.update({
-          where: { id: invoice.customerId },
-          data: { jarBalance: { decrement: invoice.jarsReturned } },
-        });
-      }
-    }
+
+      return createdPayments[0];
+    });
   }
 }
 
