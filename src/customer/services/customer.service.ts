@@ -18,6 +18,7 @@ import { AdjustJarBalanceDto } from '../dto/adjust-jar-balance.dto';
 import { CreateCustomerDto } from '../dto/create-customer.dto';
 import { ListCustomerQueryDto } from '../dto/list-customer.dto';
 import { UpdateCustomerDto } from '../dto/update-customer.dto';
+import { UpdateCustomerGeopointDto } from '../dto/update-customer-geopoint.dto';
 import {
   CUSTOMER_CODE_REGEX,
   allocateCustomerCode,
@@ -52,6 +53,22 @@ export class CustomerService {
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
   ) {}
+
+  async updateGeopointForRider(
+    riderId: string,
+    customerId: string,
+    dto: UpdateCustomerGeopointDto,
+  ) {
+    const updated = await this.prisma.$executeRaw`
+      UPDATE "Customer"
+      SET "geopoint" = ST_SetSRID(ST_MakePoint(${dto.lng}, ${dto.lat}), 4326)::geography
+      WHERE "id" = ${customerId} AND "riderId" = ${riderId}
+    `;
+
+    if (!updated) throw new NotFoundException('Customer not found');
+
+    return { id: customerId, lat: dto.lat, lng: dto.lng };
+  }
 
   async create(sellerId: string, dto: CreateCustomerDto) {
     if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
@@ -263,6 +280,8 @@ export class CustomerService {
     type ValidRow = {
       rowNum: number;
       data: Omit<Prisma.CustomerCreateManyInput, 'sellerId'>;
+      lat?: number;
+      lng?: number;
     };
     const valid: ValidRow[] = [];
     const errors: RowError[] = [];
@@ -274,7 +293,7 @@ export class CustomerService {
         errors.push({ row: rowNum, reason: row.error });
         return;
       }
-      valid.push({ rowNum, data: row });
+      valid.push({ rowNum, data: row.data, lat: row.lat, lng: row.lng });
     });
 
     // Per-row mini-transactions instead of one big tx: a P2002 from a
@@ -283,7 +302,7 @@ export class CustomerService {
     // row still gets its own atomic { allocate seq + create customer }
     // pair, which is the only invariant that matters here.
     let created = 0;
-    for (const { rowNum, data } of valid) {
+    for (const { rowNum, data, lat, lng } of valid) {
       try {
         await this.prisma.$transaction(async (tx) => {
           const customerCode =
@@ -291,9 +310,17 @@ export class CustomerService {
             (data.deliveryDayAndAreaId
               ? await allocateCustomerCode(tx, data.deliveryDayAndAreaId)
               : null);
-          await tx.customer.create({
+          const customer = await tx.customer.create({
             data: { ...data, customerCode, sellerId },
           });
+
+          if (lat !== undefined && lng !== undefined) {
+            await tx.$executeRaw`
+              UPDATE "Customer"
+              SET "geopoint" = ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography
+              WHERE "id" = ${customer.id}
+            `;
+          }
         });
         created++;
       } catch (err) {
@@ -320,7 +347,13 @@ export class CustomerService {
   private normalizeRow(
     raw: Record<string, string>,
     _rowNum: number,
-  ): Omit<Prisma.CustomerCreateManyInput, 'sellerId'> | { error: string } {
+  ):
+    | {
+        data: Omit<Prisma.CustomerCreateManyInput, 'sellerId'>;
+        lat?: number;
+        lng?: number;
+      }
+    | { error: string } {
     const name = raw.name?.trim();
     const phone = raw.phone?.trim();
 
@@ -341,15 +374,15 @@ export class CustomerService {
     if (address) data.address = address;
 
     const lat = this.toNumber(raw.lat);
-    if (lat !== undefined) {
-      if (lat < -90 || lat > 90) return { error: 'lat out of range' };
-      data.lat = new Prisma.Decimal(lat);
-    }
+    if (lat !== undefined && (lat < -90 || lat > 90))
+      return { error: 'lat out of range' };
 
     const lng = this.toNumber(raw.lng);
-    if (lng !== undefined) {
-      if (lng < -180 || lng > 180) return { error: 'lng out of range' };
-      data.lng = new Prisma.Decimal(lng);
+    if (lng !== undefined && (lng < -180 || lng > 180))
+      return { error: 'lng out of range' };
+
+    if ((lat === undefined) !== (lng === undefined)) {
+      return { error: 'lat and lng must both be provided' };
     }
 
     const defaultQuantity = this.toInt(raw.defaultQuantity);
@@ -386,7 +419,7 @@ export class CustomerService {
       data.customerCode = customerCode;
     }
 
-    return data;
+    return { data, lat, lng };
   }
 
   private toNumber(v: string | undefined): number | undefined {

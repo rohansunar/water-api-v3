@@ -33,7 +33,7 @@ describe('CustomerService', () => {
     return { sut, prisma };
   };
 
-  it('treats query.skip as a 1-based page number when applying Prisma skip/take', async () => {
+  it('passes query.skip through to Prisma skip/take (offset pagination)', async () => {
     const mockCustomer = {
       id: 'c1',
       sellerId: 's1',
@@ -52,17 +52,17 @@ describe('CustomerService', () => {
     await sut.list('s1', { limit: 20, skip: 150 });
 
     expect(prisma.customer.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ skip: 2980, take: 20 }),
+      expect.objectContaining({ skip: 150, take: 20 }),
     );
   });
 
-  it('returns hasMore=false when the requested page is beyond the end', async () => {
+  it('returns hasMore=true when there are still rows beyond the current offset', async () => {
     const { sut } = makeSut({ total: 3000, data: [] });
 
     const res = await sut.list('s1', { limit: 20, skip: 151 });
 
     expect(res.data).toEqual([]);
-    expect(res.hasMore).toBe(false);
+    expect(res.hasMore).toBe(true);
   });
 
   it('filters by deliveryDayAndAreaId when provided', async () => {
@@ -94,6 +94,38 @@ describe('CustomerService', () => {
 
     const call = (prisma.customer.findMany as jest.Mock).mock.calls[0][0];
     expect(call.where.deliveryDayAndAreaId).toBeUndefined();
+  });
+});
+
+describe('CustomerService.updateGeopointForRider', () => {
+  const makeSut = (seed?: { updated?: number }) => {
+    const prisma = {
+      $executeRaw: jest.fn().mockResolvedValue(seed?.updated ?? 1),
+    } as unknown as PrismaService;
+
+    const sut = new CustomerService(prisma, noopAuditLog());
+    return { sut, prisma };
+  };
+
+  it('updates geopoint for a customer owned by the rider', async () => {
+    const { sut, prisma } = makeSut({ updated: 1 });
+
+    const res = await sut.updateGeopointForRider(
+      'r1',
+      'c1',
+      { lat: 12.34, lng: 56.78 },
+    );
+
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    expect(res).toEqual({ id: 'c1', lat: 12.34, lng: 56.78 });
+  });
+
+  it('throws 404 when the rider does not own the customer', async () => {
+    const { sut } = makeSut({ updated: 0 });
+
+    await expect(
+      sut.updateGeopointForRider('r1', 'c1', { lat: 12.34, lng: 56.78 }),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });
 

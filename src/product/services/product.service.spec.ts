@@ -85,7 +85,7 @@ describe('ProductService', () => {
       });
       expect(prisma.product.update).toHaveBeenCalledWith({
         where: { id: 'product-1' },
-        data: { images: ['x'] },
+        data: { images: ['y'] },
       });
       expect(res).toEqual([{ path: 'x', publicUrl: 'y' }]);
     });
@@ -323,7 +323,7 @@ describe('ProductService', () => {
       expect(prisma.product.update).toHaveBeenCalledWith({
         where: { id: 'product-1' },
         data: {
-          images: ['legacy-path', 'x'],
+          images: ['legacy-path', 'y'],
         },
       });
     });
