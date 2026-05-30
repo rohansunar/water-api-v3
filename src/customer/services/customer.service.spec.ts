@@ -319,6 +319,82 @@ type CodeTx = {
   deliveryDayAndArea: { findUnique: jest.Mock; update: jest.Mock };
 };
 
+// Builds a Prisma mock for bulk CSV upload tests with area name resolution
+type BulkTx = {
+  customer: { create: jest.Mock };
+  deliveryDayAndArea: { findFirst: jest.Mock; update: jest.Mock };
+};
+
+const makeBulkSut = (opts?: {
+  area?: { id: string; codePrefix: string | null } | null;
+  nextSeq?: number;
+  createError?: unknown;
+  createResult?: unknown;
+}) => {
+  const bulkTx: BulkTx = {
+    customer: {
+      create: opts?.createError
+        ? jest.fn().mockRejectedValue(opts.createError)
+        : jest.fn().mockResolvedValue(opts?.createResult ?? { id: 'c1' }),
+    },
+    deliveryDayAndArea: {
+      findFirst: jest.fn().mockResolvedValue(opts?.area ?? null),
+      update: jest
+        .fn()
+        .mockResolvedValue({ nextCustomerSeq: opts?.nextSeq ?? 0 }),
+    },
+  };
+  const prisma = {
+    deliveryDayAndArea: {
+      findFirst: jest.fn().mockResolvedValue(opts?.area ?? null),
+    },
+    $transaction: jest.fn(async (input: unknown) => {
+      if (typeof input === 'function') {
+        return (input as (t: BulkTx) => unknown)(bulkTx);
+      }
+      return Promise.all(input as Promise<unknown>[]);
+    }),
+  } as unknown as PrismaService;
+
+  return { sut: new CustomerService(prisma, noopAudit()), prisma, bulkTx };
+};
+
+const makeAreaResolvingPrisma = (opts?: {
+  area?: { id: string; codePrefix: string | null } | null;
+  nextSeq?: number;
+  createError?: unknown;
+  createResult?: unknown;
+}) => {
+  const tx: BulkTx = {
+    customer: {
+      create: opts?.createError
+        ? jest.fn().mockRejectedValue(opts.createError)
+        : jest.fn().mockResolvedValue(opts?.createResult ?? { id: 'c1' }),
+    },
+    deliveryDayAndArea: {
+      findFirst: jest.fn().mockResolvedValue(opts?.area ?? null),
+      findUnique: jest.fn().mockResolvedValue(opts?.area ?? null),
+      update: jest
+        .fn()
+        .mockResolvedValue({ nextCustomerSeq: opts?.nextSeq ?? 0 }),
+    },
+  };
+  const prisma = {
+    deliveryDayAndArea: {
+      findFirst: jest.fn().mockResolvedValue(opts?.area ?? null),
+    },
+    $transaction: jest.fn(async (input: unknown) => {
+      if (typeof input === 'function') {
+        return (input as (t: BulkTx) => unknown)(tx);
+      }
+      return Promise.all(input as Promise<unknown>[]);
+    }),
+  } as unknown as PrismaService;
+  return { prisma, tx };
+};
+
+const csv = (rows: string[]) => Buffer.from(rows.join('\n'));
+
 const makeCodeSut = (opts?: {
   /** stub for the per-area prefix lookup inside allocateCustomerCode */
   area?: { codePrefix: string | null } | null;
@@ -545,73 +621,74 @@ describe('CustomerService.list — customerCode', () => {
 });
 
 describe('CustomerService.bulkUploadCsv — customerCode', () => {
-  // CSV with header row + data row. The service reads the buffer directly.
-  const csv = (rows: string[]) => Buffer.from(rows.join('\n'));
-
   it('persists a row-supplied customerCode verbatim', async () => {
-    const { sut, tx } = makeCodeSut({ area: { codePrefix: 'P' }, nextSeq: 2 });
+    const { sut, bulkTx } = makeBulkSut({
+      area: { id: 'area-uuid', codePrefix: 'P' },
+      nextSeq: 2,
+    });
 
     const result = await sut.bulkUploadCsv(
       's1',
       csv([
-        'name,phone,deliveryDayAndAreaId,customerCode',
-        'Ramesh,+911234567890,11111111-1111-1111-1111-111111111111,P0042',
+        'name,phone,area,customerCode',
+        'Ramesh,+911234567890,Mon Area,P0042',
       ]),
     );
 
     expect(result.created).toBe(1);
     expect(result.failed).toBe(0);
-    expect(tx.customer.create).toHaveBeenCalledWith({
+    expect(bulkTx.customer.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ customerCode: 'P0042' }),
     });
   });
 
   it('auto-generates customerCode for rows missing it when the area has a prefix', async () => {
-    const { sut, tx } = makeCodeSut({ area: { codePrefix: 'P' }, nextSeq: 2 });
+    const { prisma, tx } = makeAreaResolvingPrisma({
+      area: { id: 'area-uuid', codePrefix: 'P' },
+      nextSeq: 2,
+    });
+    const sut = new CustomerService(prisma, noopAudit());
 
     await sut.bulkUploadCsv(
       's1',
-      csv([
-        'name,phone,deliveryDayAndAreaId',
-        'Ramesh,+911234567890,11111111-1111-1111-1111-111111111111',
-      ]),
+      csv(['name,phone,area', 'Ramesh,+911234567890,Mon Area']),
     );
 
     expect(tx.customer.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ customerCode: 'P0001' }),
+      data: expect.objectContaining({
+        customerCode: 'P0001',
+        deliveryDayAndAreaId: 'area-uuid',
+      }),
     });
   });
 
   it('reports a row-level error when create throws P2002 (and continues the batch)', async () => {
-    // First row rejected with a P2002; second row succeeds because each
-    // row runs in its own mini-transaction (the source-file design note).
-    const tx: CodeTx = {
-      customer: {
-        create: jest
-          .fn()
-          .mockRejectedValueOnce(makeP2002(['sellerId', 'customerCode']))
-          .mockResolvedValueOnce({ id: 'c2' }),
+    const { prisma, tx } = makeAreaResolvingPrisma({
+      area: { id: 'area-uuid', codePrefix: 'P' },
+      nextSeq: 2,
+      createError: makeP2002(['sellerId', 'customerCode']),
+    });
+    // Override the create mock to simulate one failure then success
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (input: unknown) => {
+        if (typeof input === 'function') {
+          const createMock = tx.customer.create;
+          createMock
+            .mockRejectedValueOnce(makeP2002(['sellerId', 'customerCode']))
+            .mockResolvedValueOnce({ id: 'c2' });
+          return input(tx);
+        }
+        return Promise.all(input as Promise<unknown>[]);
       },
-      deliveryDayAndArea: {
-        findUnique: jest.fn().mockResolvedValue({ codePrefix: 'P' }),
-        update: jest.fn().mockResolvedValue({ nextCustomerSeq: 2 }),
-      },
-    };
-    const prisma = {
-      $transaction: jest.fn(async (input: unknown) =>
-        typeof input === 'function'
-          ? (input as (t: CodeTx) => unknown)(tx)
-          : Promise.all(input as Promise<unknown>[]),
-      ),
-    } as unknown as PrismaService;
+    );
     const sut = new CustomerService(prisma, noopAudit());
 
     const result = await sut.bulkUploadCsv(
       's1',
       csv([
-        'name,phone,deliveryDayAndAreaId,customerCode',
-        'Ramesh,+911234567890,11111111-1111-1111-1111-111111111111,P0001',
-        'Suresh,+911234567891,11111111-1111-1111-1111-111111111111,P0002',
+        'name,phone,area,customerCode',
+        'Ramesh,+911234567890,Mon Area,P0001',
+        'Suresh,+911234567891,Mon Area,P0002',
       ]),
     );
 
@@ -624,13 +701,16 @@ describe('CustomerService.bulkUploadCsv — customerCode', () => {
   });
 
   it('rejects rows whose customerCode does not match the regex', async () => {
-    const { sut } = makeCodeSut({ area: { codePrefix: 'P' }, nextSeq: 2 });
+    const { sut } = makeBulkSut({
+      area: { id: 'area-uuid', codePrefix: 'P' },
+      nextSeq: 2,
+    });
 
     const result = await sut.bulkUploadCsv(
       's1',
       csv([
-        'name,phone,deliveryDayAndAreaId,customerCode',
-        'Ramesh,+911234567890,11111111-1111-1111-1111-111111111111,bad code!',
+        'name,phone,area,customerCode',
+        'Ramesh,+911234567890,Mon Area,bad code!',
       ]),
     );
 

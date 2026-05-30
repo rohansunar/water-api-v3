@@ -1,10 +1,29 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+function hasCustomerCodeConstraint(err: Prisma.PrismaClientKnownRequestError): boolean {
+  const target = err.meta?.target;
+  if (Array.isArray(target) && target.includes('customerCode')) return true;
+
+  const constraintFields =
+    (err.meta as any)?.driverAdapterError?.cause?.constraint?.fields;
+  if (
+    Array.isArray(constraintFields) &&
+    constraintFields.some((f: string) => f.includes('customerCode'))
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
  * Converts the Prisma P2002 raised by the `(sellerId, customerCode)`
- * unique constraint into a 409 ConflictException. Mirrors the pattern
- * in delivery-day-and-area.errors.ts.
+ * unique constraint into a 409 ConflictException.
+ *
+ * Handles both the legacy `meta.target` shape (Prisma ≤ v5) and the
+ * adapter-driven `meta.driverAdapterError.cause.constraint.fields`
+ * shape introduced in Prisma v6+.
  *
  * Non-matching errors are returned untouched so the caller's `throw`
  * surfaces the original.
@@ -12,14 +31,12 @@ import { Prisma } from '@prisma/client';
 export function translateCustomerCodeConflict(err: unknown): unknown {
   if (
     err instanceof Prisma.PrismaClientKnownRequestError &&
-    err.code === 'P2002'
+    err.code === 'P2002' &&
+    hasCustomerCodeConstraint(err)
   ) {
-    const target = err.meta?.target;
-    if (Array.isArray(target) && target.includes('customerCode')) {
-      return new ConflictException(
-        'Customer code already exists for this seller',
-      );
-    }
+    return new ConflictException(
+      'Customer code already exists for this seller',
+    );
   }
   return err;
 }
@@ -33,8 +50,7 @@ export function customerCodeConflictReason(err: unknown): string {
     err instanceof Prisma.PrismaClientKnownRequestError &&
     err.code === 'P2002'
   ) {
-    const target = err.meta?.target;
-    if (Array.isArray(target) && target.includes('customerCode')) {
+    if (hasCustomerCodeConstraint(err)) {
       return 'customerCode already exists for this seller';
     }
     return 'duplicate value violates a unique constraint';

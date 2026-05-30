@@ -33,19 +33,31 @@ const CSV_COLUMNS = [
   'lng',
   'defaultQuantity',
   'pricePerJar',
-  'deliveryDayAndAreaId',
+  'area',
   'routeOrder',
   'customerCode',
 ] as const;
 
 const PHONE_REGEX = /^\+?[1-9]\d{7,14}$/;
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface RowError {
   row: number;
   reason: string;
 }
+
+/**
+ * Internal representation of a parsed CSV row before area resolution.
+ */
+type ParsedRow = {
+  rowNum: number;
+  data: Omit<
+    Prisma.CustomerCreateManyInput,
+    'sellerId' | 'deliveryDayAndAreaId'
+  >;
+  lat?: number;
+  lng?: number;
+  areaName?: string | null;
+};
 
 @Injectable()
 export class CustomerService {
@@ -53,6 +65,18 @@ export class CustomerService {
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
   ) {}
+
+  private async resolveAreaIdByName(
+    sellerId: string,
+    areaName: string | undefined,
+  ): Promise<string | null> {
+    if (!areaName?.trim()) return null;
+    const area = await this.prisma.deliveryDayAndArea.findFirst({
+      where: { sellerId, name: areaName.trim(), isActive: true },
+      select: { id: true },
+    });
+    return area?.id ?? null;
+  }
 
   async updateGeopointForRider(
     riderId: string,
@@ -277,13 +301,7 @@ export class CustomerService {
     if (records.length === 0)
       throw new BadRequestException('CSV has no data rows');
 
-    type ValidRow = {
-      rowNum: number;
-      data: Omit<Prisma.CustomerCreateManyInput, 'sellerId'>;
-      lat?: number;
-      lng?: number;
-    };
-    const valid: ValidRow[] = [];
+    const parsedRows: ParsedRow[] = [];
     const errors: RowError[] = [];
 
     records.forEach((raw, idx) => {
@@ -293,7 +311,13 @@ export class CustomerService {
         errors.push({ row: rowNum, reason: row.error });
         return;
       }
-      valid.push({ rowNum, data: row.data, lat: row.lat, lng: row.lng });
+      parsedRows.push({
+        rowNum,
+        data: row.data,
+        lat: row.lat,
+        lng: row.lng,
+        areaName: raw.area?.trim() || null,
+      });
     });
 
     // Per-row mini-transactions instead of one big tx: a P2002 from a
@@ -302,16 +326,32 @@ export class CustomerService {
     // row still gets its own atomic { allocate seq + create customer }
     // pair, which is the only invariant that matters here.
     let created = 0;
-    for (const { rowNum, data, lat, lng } of valid) {
+    for (const { rowNum, data, lat, lng, areaName } of parsedRows) {
       try {
+        const areaId =
+          areaName !== null
+            ? await this.resolveAreaIdByName(sellerId, areaName)
+            : null;
+
+        if (areaName !== null && areaId === null) {
+          errors.push({
+            row: rowNum,
+            reason: `Area "${areaName}" not found for this seller`,
+          });
+          continue;
+        }
+
         await this.prisma.$transaction(async (tx) => {
           const customerCode =
             data.customerCode ??
-            (data.deliveryDayAndAreaId
-              ? await allocateCustomerCode(tx, data.deliveryDayAndAreaId)
-              : null);
+            (areaId ? await allocateCustomerCode(tx, areaId) : null);
           const customer = await tx.customer.create({
-            data: { ...data, customerCode, sellerId },
+            data: {
+              ...data,
+              customerCode,
+              sellerId,
+              deliveryDayAndAreaId: areaId,
+            },
           });
 
           if (lat !== undefined && lng !== undefined) {
@@ -397,12 +437,12 @@ export class CustomerService {
       data.pricePerJar = new Prisma.Decimal(pricePerJar);
     }
 
-    const deliveryDayAndAreaId = raw.deliveryDayAndAreaId?.trim();
-    if (deliveryDayAndAreaId) {
-      if (!UUID_REGEX.test(deliveryDayAndAreaId)) {
-        return { error: 'deliveryDayAndAreaId must be a UUID' };
+    const area = raw.area?.trim();
+    if (area) {
+      // Area name validation - will be resolved to UUID later in bulkUploadCsv
+      if (area.length > 100) {
+        return { error: 'area name is too long (max 100 characters)' };
       }
-      data.deliveryDayAndAreaId = deliveryDayAndAreaId;
     }
 
     const routeOrder = this.toInt(raw.routeOrder);

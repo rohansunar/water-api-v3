@@ -152,7 +152,7 @@ export class OtpService {
     if (existing) {
       await this.prisma.otpCode.update({
         where: { id: existing.id },
-        data: { lockedAt: now ,attempts: 0},
+        data: { lockedAt: now, attempts: 0 },
       });
     } else {
       await this.prisma.otpCode.create({
