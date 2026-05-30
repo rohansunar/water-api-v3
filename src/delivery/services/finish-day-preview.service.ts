@@ -34,6 +34,9 @@ const OUTLIER_FACTOR = 2;
 export interface PreviewCustomer {
   customerId: string;
   name: string;
+  localName?: string | null;
+  phone?: string;
+  customerCode?: string | null;
   plannedQuantity: number;
   plannedEmptyReturned: number;
   plannedSkip: boolean;
@@ -83,7 +86,14 @@ export class FinishDayPreviewService {
         deliveryDayAndAreaId: dto.deliveryDayAndAreaId,
         deliveries: { none: { deliveryDate } },
       },
-      select: { id: true, name: true, defaultQuantity: true },
+      select: {
+        id: true,
+        name: true,
+        nameLocal: true,
+        phone: true,
+        customerCode: true,
+        defaultQuantity: true,
+      },
       orderBy: { name: 'asc' },
     });
 
@@ -133,7 +143,14 @@ export class FinishDayPreviewService {
   // PRIVATE HELPERS ----------------------------------------------------------
 
   private classify(
-    customer: { id: string; name: string; defaultQuantity: number },
+    customer: {
+      id: string;
+      name: string;
+      nameLocal?: string | null;
+      phone?: string;
+      customerCode?: string | null;
+      defaultQuantity: number;
+    },
     lastDeliveredQuantity?: number,
   ): PreviewCustomer {
     const plannedQuantity = customer.defaultQuantity;
@@ -166,6 +183,9 @@ export class FinishDayPreviewService {
     return {
       customerId: customer.id,
       name: customer.name,
+      localName: customer.nameLocal,
+      phone: customer.phone,
+      customerCode: customer.customerCode,
       plannedQuantity,
       plannedEmptyReturned: plannedQuantity,
       plannedSkip: false,
