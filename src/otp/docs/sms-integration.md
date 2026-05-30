@@ -25,7 +25,6 @@ Add the following environment variables to your `.env` file:
 
 ```env
 # SMS Configuration
-SMS_ENABLED=true                    # Set to 'false' to disable SMS (dev mode)
 SMS_PROVIDER=ninza                  # Current provider
 
 # Ninza SMS API Configuration
@@ -39,7 +38,6 @@ NINZA_SMS_ROUTE=sms
 
 | Variable | Description | Default | Required |
 |----------|-------------|---------|----------|
-| `SMS_ENABLED` | Enable/disable SMS sending | `false` | No |
 | `SMS_PROVIDER` | SMS provider name | `ninza` | No |
 | `NINZA_SMS_API_URL` | Ninza SMS API endpoint | `https://ninzasms.in.net/auth/send_sms` | Yes (if enabled) |
 | `NINZA_SMS_API_KEY` | Your Ninza SMS API key | - | Yes (if enabled) |
@@ -53,7 +51,6 @@ The SMS service is automatically integrated into the OTP flow. When an OTP is is
 1. OTP code is generated and stored in database
 2. SMS is sent via the configured provider
 3. If SMS fails, a warning is logged but OTP remains valid
-4. In development mode (`SMS_ENABLED=false`), OTP is only logged to console
 
 ## Adding a New SMS Provider
 
@@ -112,15 +109,12 @@ Update this file with the new provider's configuration and usage details.
 ## Testing
 
 ### Development Mode
-Set `SMS_ENABLED=false` to disable actual SMS sending. OTPs will be logged to console:
 ```
 [OtpService] OTP for SELLER 9749155545: 123456 (expires in 5m)
 ```
 
 ### Production Mode
-Set `SMS_ENABLED=true` and configure the API key:
 ```env
-SMS_ENABLED=true
 NINZA_SMS_API_KEY=your-actual-api-key
 ```
 

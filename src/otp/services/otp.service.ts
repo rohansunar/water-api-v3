@@ -11,7 +11,7 @@ import { SmsService } from './sms.service';
 
 const OTP_TTL_MINUTES = 5;
 const OTP_MAX_ATTEMPTS = 5;
-const OTP_LOCKOUT_MINUTES = 1;
+const OTP_LOCKOUT_MINUTES = 2;
 
 const ERROR_MESSAGES = {
   NO_OTP_REQUESTED: 'Please request an OTP first',

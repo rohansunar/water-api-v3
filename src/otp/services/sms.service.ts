@@ -81,28 +81,22 @@ export class SmsService {
   private readonly enabled: boolean;
 
   constructor() {
-    this.enabled = process.env.SMS_ENABLED === 'true';
+    const providerType = process.env.SMS_PROVIDER ?? 'ninza';
 
-    if (this.enabled) {
-      const providerType = process.env.SMS_PROVIDER ?? 'ninza';
-
-      switch (providerType) {
-        case 'ninza':
-          this.provider = new NinzaSmsProvider({
-            apiUrl:
-              process.env.NINZA_SMS_API_URL ??
-              'https://ninzasms.in.net/auth/send_sms',
-            apiKey: process.env.NINZA_SMS_API_KEY ?? '',
-            senderId: process.env.NINZA_SMS_SENDER_ID ?? '15949',
-            route: process.env.NINZA_SMS_ROUTE ?? 'sms',
-          });
-          this.logger.log('SMS Service initialized with Ninza SMS provider');
-          break;
-        default:
-          throw new Error(`Unknown SMS provider: ${providerType}`);
-      }
-    } else {
-      this.logger.warn('SMS Service is disabled');
+    switch (providerType) {
+      case 'ninza':
+        this.provider = new NinzaSmsProvider({
+          apiUrl:
+            process.env.NINZA_SMS_API_URL ??
+            'https://ninzasms.in.net/auth/send_sms',
+          apiKey: process.env.NINZA_SMS_API_KEY ?? '',
+          senderId: process.env.NINZA_SMS_SENDER_ID ?? '15949',
+          route: process.env.NINZA_SMS_ROUTE ?? 'sms',
+        });
+        this.logger.log('SMS Service initialized with Ninza SMS provider');
+        break;
+      default:
+        throw new Error(`Unknown SMS provider: ${providerType}`);
     }
   }
 

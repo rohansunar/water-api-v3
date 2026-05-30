@@ -108,11 +108,6 @@ export class ProductService {
       select: { id: true, images: true, isJarProduct: true },
     });
     if (!product) throw new NotFoundException('Product not found');
-    if (product.isJarProduct) {
-      throw new BadRequestException(
-        'The Empty Jar product is system-managed; images cannot be changed',
-      );
-    }
 
     const existingImagePaths = this.asImagePaths(product.images);
     if (existingImagePaths.length + files.length > MAX_PRODUCT_IMAGES) {

@@ -20,12 +20,7 @@ This module handles OTP (One-Time Password) generation, verification, and SMS de
 
 Edit your `.env` file:
 
-```env
-# For Development (logs OTP to console)
-SMS_ENABLED=false
-
 # For Production (sends actual SMS)
-SMS_ENABLED=true
 SMS_PROVIDER=ninza
 NINZA_SMS_API_KEY=your-actual-api-key-here
 NINZA_SMS_SENDER_ID=15949
@@ -34,7 +29,6 @@ NINZA_SMS_ROUTE=sms
 
 ### 2. Test in Development
 
-With `SMS_ENABLED=false`, OTPs will be logged to the console:
 
 ```bash
 npm run start:dev
@@ -50,7 +44,6 @@ When an OTP is requested, you'll see:
 1. Get your API key from Ninza SMS
 2. Update `.env`:
    ```env
-   SMS_ENABLED=true
    NINZA_SMS_API_KEY=your-actual-api-key
    ```
 3. Restart the application
@@ -110,7 +103,6 @@ Content-Type: application/json
 
 | Variable | Description | Default | Required |
 |----------|-------------|---------|----------|
-| `SMS_ENABLED` | Enable/disable SMS sending | `false` | No |
 | `SMS_PROVIDER` | SMS provider name | `ninza` | No |
 | `NINZA_SMS_API_URL` | Ninza SMS API endpoint | `https://ninzasms.in.net/auth/send_sms` | Yes (if enabled) |
 | `NINZA_SMS_API_KEY` | Your Ninza SMS API key | - | Yes (if enabled) |
@@ -173,7 +165,6 @@ The service provides detailed logging:
 1. **Development Mode**:
    ```bash
    # Set in .env
-   SMS_ENABLED=false
    
    # Start server
    npm run start:dev
@@ -184,8 +175,6 @@ The service provides detailed logging:
 
 2. **Production Mode**:
    ```bash
-   # Set in .env
-   SMS_ENABLED=true
    NINZA_SMS_API_KEY=your-key
    
    # Start server
@@ -213,10 +202,9 @@ describe('OTP with SMS', () => {
 
 ### OTP not received
 
-1. Check `SMS_ENABLED` is set to `true`
-2. Verify `NINZA_SMS_API_KEY` is correct
-3. Check application logs for SMS errors
-4. Verify phone number format (should match Ninza SMS requirements)
+1. Verify `NINZA_SMS_API_KEY` is correct
+2. Check application logs for SMS errors
+3. Verify phone number format (should match Ninza SMS requirements)
 
 ### SMS API errors
 
@@ -231,9 +219,6 @@ Common issues:
 - Invalid phone number format
 - Network connectivity issues
 
-### Development mode not working
-
-Ensure `SMS_ENABLED=false` in `.env` and restart the server.
 
 ## Future Enhancements
 
