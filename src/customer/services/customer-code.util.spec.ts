@@ -63,9 +63,7 @@ describe('allocateCustomerCode', () => {
     ({
       deliveryDayAndArea: {
         findUnique: jest.fn().mockResolvedValue(area),
-        update: jest
-          .fn()
-          .mockResolvedValue({ nextCustomerSeq: nextSeq ?? 0 }),
+        update: jest.fn().mockResolvedValue({ nextCustomerSeq: nextSeq ?? 0 }),
       },
     }) as unknown as Prisma.TransactionClient;
 

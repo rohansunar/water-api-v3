@@ -26,12 +26,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import {
-  BatchJob,
-  BatchJobStatus,
-  BatchJobType,
-  Prisma,
-} from '@prisma/client';
+import { BatchJob, BatchJobStatus, BatchJobType, Prisma } from '@prisma/client';
 import { AuditActor } from '../../audit-log/audit-log.types';
 import { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
 import { PrismaService } from '../../prisma/services/prisma.service';
@@ -103,7 +98,7 @@ export class FinishDayBatchService {
     const deliveryDate = this.resolveDeliveryDate(dto.deliveryDate);
     const deliveryDateIso = this.toIso(deliveryDate);
 
-    console.log("Confirmation");
+    console.log('Confirmation');
 
     const pairs = await this.currentPlanPairs(
       sellerId,
@@ -152,7 +147,8 @@ export class FinishDayBatchService {
     params: EnqueueParams,
   ): Promise<EnqueueFinishDayResult> {
     const { sellerId, deliveryDayAndAreaId, actor } = params;
-    if (params.riderId) await this.assertRiderInSeller(sellerId, params.riderId);
+    if (params.riderId)
+      await this.assertRiderInSeller(sellerId, params.riderId);
 
     // 1) Idempotency short-circuit: a retry with the same key returns the
     //    existing job (with its original overrides) — never a second BatchJob.

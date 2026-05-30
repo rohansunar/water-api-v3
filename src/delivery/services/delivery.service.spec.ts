@@ -157,11 +157,9 @@ describe('DeliveryService', () => {
       existingDelivery: null,
     });
 
-    await sut.record(
-      's1',
-      { customerId: 'c1', deliveryDate: '2026-05-01' } as any,
-      { userId: 'u1' } as any,
-    );
+    await sut.record('s1', { customerId: 'c1', deliveryDate: '2026-05-01' }, {
+      userId: 'u1',
+    } as any);
 
     expect(prisma.delivery.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -198,7 +196,7 @@ describe('DeliveryService', () => {
       // 2 delivered, 0 returned → +2 net jars held by customer.
       await sut.record(
         's1',
-        { customerId: 'c1', quantity: 2, emptyReturned: 0 } as any,
+        { customerId: 'c1', quantity: 2, emptyReturned: 0 },
         { userId: 'u1' } as any,
       );
 
@@ -214,7 +212,7 @@ describe('DeliveryService', () => {
       // Balanced delivery: 2 delivered, 2 returned → 0 net jar change.
       await sut.record(
         's1',
-        { customerId: 'c1', quantity: 2, emptyReturned: 2 } as any,
+        { customerId: 'c1', quantity: 2, emptyReturned: 2 },
         { userId: 'u1' } as any,
       );
 
@@ -224,11 +222,9 @@ describe('DeliveryService', () => {
     it('record: skipped delivery does not touch jarBalance', async () => {
       const { sut, customerUpdate } = makeSut({ customer: customerSeed });
 
-      await sut.record(
-        's1',
-        { customerId: 'c1', isSkipped: true } as any,
-        { userId: 'u1' } as any,
-      );
+      await sut.record('s1', { customerId: 'c1', isSkipped: true }, {
+        userId: 'u1',
+      } as any);
 
       expect(customerUpdate).not.toHaveBeenCalled();
     });
@@ -255,12 +251,7 @@ describe('DeliveryService', () => {
         updatedDelivery: updated,
       });
 
-      await sut.update(
-        's1',
-        'd1',
-        { quantity: 3 } as any,
-        { userId: 'u1' } as any,
-      );
+      await sut.update('s1', 'd1', { quantity: 3 }, { userId: 'u1' } as any);
 
       expect(customerUpdate).toHaveBeenCalledWith({
         where: { id: 'c1' },
@@ -290,12 +281,9 @@ describe('DeliveryService', () => {
         updatedDelivery: updated,
       });
 
-      await sut.update(
-        's1',
-        'd1',
-        { emptyReturned: 2 } as any,
-        { userId: 'u1' } as any,
-      );
+      await sut.update('s1', 'd1', { emptyReturned: 2 }, {
+        userId: 'u1',
+      } as any);
 
       expect(customerUpdate).toHaveBeenCalledWith({
         where: { id: 'c1' },
@@ -327,12 +315,9 @@ describe('DeliveryService', () => {
         updatedDelivery: updated,
       });
 
-      await sut.update(
-        's1',
-        'd1',
-        { isSkipped: true } as any,
-        { userId: 'u1' } as any,
-      );
+      await sut.update('s1', 'd1', { isSkipped: true }, {
+        userId: 'u1',
+      } as any);
 
       expect(customerUpdate).toHaveBeenCalledWith({
         where: { id: 'c1' },
@@ -362,7 +347,7 @@ describe('DeliveryService', () => {
       });
 
       // Only metadata change (riderId-style)—no jar maths, hence DTO empty.
-      await sut.update('s1', 'd1', {} as any, { userId: 'u1' } as any);
+      await sut.update('s1', 'd1', {}, { userId: 'u1' } as any);
 
       expect(customerUpdate).not.toHaveBeenCalled();
     });
@@ -421,7 +406,7 @@ describe('DeliveryService', () => {
       const recordSut = makeSut({ customer: customerSeed });
       await recordSut.sut.record(
         's1',
-        { customerId: 'c1', quantity: 2, emptyReturned: 0 } as any,
+        { customerId: 'c1', quantity: 2, emptyReturned: 0 },
         { userId: 'u1' } as any,
       );
       expect(recordSut.customerUpdate).toHaveBeenCalledWith({

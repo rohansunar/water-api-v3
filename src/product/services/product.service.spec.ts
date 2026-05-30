@@ -210,7 +210,9 @@ describe('ProductService', () => {
           price: 250,
         });
 
-        const res = await sut.update('seller-1', 'jar-1', { price: 250 } as any);
+        const res = await sut.update('seller-1', 'jar-1', {
+          price: 250,
+        });
 
         expect(prisma.product.update).toHaveBeenCalledWith({
           where: { id: 'jar-1' },

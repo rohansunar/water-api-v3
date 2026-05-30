@@ -51,7 +51,12 @@ describe('InvoiceService Queries', () => {
     it('returns invoices for the last 12 months when customer exists', async () => {
       const { sut, prisma } = makeSut();
       const mockInvoices = [
-        { id: 'inv1', month: '2026-05', totalAmount: new Prisma.Decimal(100), payments: [] },
+        {
+          id: 'inv1',
+          month: '2026-05',
+          totalAmount: new Prisma.Decimal(100),
+          payments: [],
+        },
       ];
       (prisma.customer.findFirst as jest.Mock).mockResolvedValue({ id: 'c1' });
       (prisma.invoice.findMany as jest.Mock).mockResolvedValue(mockInvoices);

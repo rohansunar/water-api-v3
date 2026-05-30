@@ -83,12 +83,7 @@ export class FinishDayChunkService {
     //    row) so applying them stays O(n), not O(n²).
     const overrideMap = parseOverrides(job.overrides);
     const rows = pending.map((c) =>
-      this.buildDeliveryRow(
-        job,
-        c,
-        job.deliveryFeePct,
-        overrideMap.get(c.id),
-      ),
+      this.buildDeliveryRow(job, c, job.deliveryFeePct, overrideMap.get(c.id)),
     );
 
     // Sum chunk fees once so the wallet only takes ONE row lock per chunk.

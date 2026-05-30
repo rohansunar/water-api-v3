@@ -102,7 +102,6 @@ export class DeliveryController {
     @Body() dto: FinishDayConfirmDto,
     @Headers('idempotency-key') idempotencyKeyHeader?: string,
   ) {
-    console.log("confirm");
     return this.finishDayBatch.confirm(
       user.sub,
       {

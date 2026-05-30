@@ -20,4 +20,3 @@ export class RiderCustomerController {
     return this.customers.updateGeopointForRider(user.sub, id, dto);
   }
 }
-

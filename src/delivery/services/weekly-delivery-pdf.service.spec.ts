@@ -6,7 +6,9 @@ describe('WeeklyDeliveryPdfService', () => {
   it('generates a PDF buffer', async () => {
     const prisma = {
       deliveryDayAndArea: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'a1', name: 'Mon - Area' }),
+        findFirst: jest
+          .fn()
+          .mockResolvedValue({ id: 'a1', name: 'Mon - Area' }),
       },
       customer: {
         findMany: jest.fn().mockResolvedValue([

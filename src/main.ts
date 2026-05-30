@@ -13,7 +13,8 @@ async function bootstrap() {
     .map((v) => v.trim())
     .filter(Boolean);
   const allowAllInDev =
-    process.env.CORS_ALLOW_ALL === 'true' && process.env.NODE_ENV !== 'production';
+    process.env.CORS_ALLOW_ALL === 'true' &&
+    process.env.NODE_ENV !== 'production';
 
   app.enableCors({
     origin: (origin, callback) => {

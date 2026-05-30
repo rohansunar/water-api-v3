@@ -77,8 +77,7 @@ describe('FinishDayChunkService.processChunk', () => {
     createManyCount?: number;
   }) => {
     const pending = opts?.pending ?? customers;
-    const createManyCount =
-      opts?.createManyCount ?? pending.length; // default = clean run
+    const createManyCount = opts?.createManyCount ?? pending.length; // default = clean run
 
     const customerUpdate = jest.fn().mockResolvedValue({});
     const ledgerCreateMany = jest.fn().mockResolvedValue({ count: 0 });
@@ -121,7 +120,7 @@ describe('FinishDayChunkService.processChunk', () => {
   it('applies the per-customer net jar delta after a successful chunk insert', async () => {
     const { sut, customerUpdate } = makeSut();
 
-    const result = await sut.processChunk(baseJob as any, 100);
+    const result = await sut.processChunk(baseJob, 100);
 
     expect(result).toEqual({ processed: 3, done: false });
     // c-plus: +2, c-minus: -2; c-skip contributes 0 → no update.
@@ -137,9 +136,11 @@ describe('FinishDayChunkService.processChunk', () => {
   });
 
   it('returns done=true and skips writes when no customers are pending', async () => {
-    const { sut, customerUpdate, deliveryCreateMany } = makeSut({ pending: [] });
+    const { sut, customerUpdate, deliveryCreateMany } = makeSut({
+      pending: [],
+    });
 
-    const result = await sut.processChunk(baseJob as any, 100);
+    const result = await sut.processChunk(baseJob, 100);
 
     expect(result).toEqual({ processed: 0, done: true });
     expect(deliveryCreateMany).not.toHaveBeenCalled();
@@ -152,7 +153,7 @@ describe('FinishDayChunkService.processChunk', () => {
     // swallows them all → count: 0 → jarBalance must NOT move.
     const { sut, customerUpdate } = makeSut({ createManyCount: 0 });
 
-    await sut.processChunk(baseJob as any, 100);
+    await sut.processChunk(baseJob, 100);
 
     expect(customerUpdate).not.toHaveBeenCalled();
   });
@@ -166,7 +167,7 @@ describe('FinishDayChunkService.processChunk', () => {
       .mockImplementation(() => undefined);
     const { sut, customerUpdate } = makeSut({ createManyCount: 2 });
 
-    await sut.processChunk(baseJob as any, 100);
+    await sut.processChunk(baseJob, 100);
 
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining('partial dedup detected'),

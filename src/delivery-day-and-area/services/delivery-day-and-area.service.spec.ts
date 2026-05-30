@@ -28,8 +28,7 @@ describe('DeliveryDayAndAreaService.setNextCustomerSeq', () => {
     // Distinguish "key absent" from "explicit null". `?? { id: 'a1' }`
     // would coalesce nulls into the default and silently pass the
     // "not-owned" test, so we honour explicit nulls instead.
-    const owned =
-      opts && 'owned' in opts ? opts.owned : { id: 'a1' };
+    const owned = opts && 'owned' in opts ? opts.owned : { id: 'a1' };
 
     const prisma = {
       deliveryDayAndArea: {

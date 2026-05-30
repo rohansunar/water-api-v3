@@ -53,15 +53,17 @@ describe('PaymentService.record', () => {
       paidAt: new Date('2026-05-01T00:00:00.000Z'),
       payments: [{ amount: new Prisma.Decimal(100) }],
     };
-    (tx.invoice.findMany as jest.Mock).mockResolvedValue([]);
-    (tx.invoice.findFirst as jest.Mock).mockResolvedValue(paidInvoice);
+    tx.invoice.findMany.mockResolvedValue([]);
+    tx.invoice.findFirst.mockResolvedValue(paidInvoice);
 
     await sut.record('s1', { customerId: 'c1', amount: 100 });
 
     expect(tx.payment.create).toHaveBeenCalledTimes(1);
     expect(tx.payment.create.mock.calls[0][0].data.invoiceId).toBe('inv1');
     expect(tx.customer.update).toHaveBeenCalledTimes(1);
-    expect(tx.customer.update.mock.calls[0][0].data.balance.decrement.toString()).toBe('100');
+    expect(
+      tx.customer.update.mock.calls[0][0].data.balance.decrement.toString(),
+    ).toBe('100');
   });
 
   it('allows a payment against an invoice that is not yet fully paid (routed via FIFO)', async () => {
@@ -72,7 +74,7 @@ describe('PaymentService.record', () => {
       paidAt: null,
       payments: [],
     };
-    (tx.invoice.findMany as jest.Mock).mockResolvedValue([unpaidInvoice]);
+    tx.invoice.findMany.mockResolvedValue([unpaidInvoice]);
 
     await sut.record('s1', {
       customerId: 'c1',
@@ -126,7 +128,9 @@ describe('PaymentService.record', () => {
 
     expect(tx.payment.create).toHaveBeenCalledTimes(1);
     expect(tx.customer.update).toHaveBeenCalledTimes(1);
-    expect(tx.customer.update.mock.calls[0][0].data.balance.decrement.toString()).toBe('250.5');
+    expect(
+      tx.customer.update.mock.calls[0][0].data.balance.decrement.toString(),
+    ).toBe('250.5');
   });
 
   it('writes the payment and the invoice balance update through the same transaction', async () => {
@@ -140,7 +144,7 @@ describe('PaymentService.record', () => {
 
   it('distributes a payment across multiple unpaid invoices in FIFO order', async () => {
     const { sut, tx } = makeSut();
-    
+
     const unpaidInvoices = [
       {
         id: 'inv-jan',
@@ -160,32 +164,40 @@ describe('PaymentService.record', () => {
       },
     ];
 
-    (tx.invoice.findMany as jest.Mock).mockResolvedValue(unpaidInvoices);
+    tx.invoice.findMany.mockResolvedValue(unpaidInvoices);
 
     // Customer pays $120
     await sut.record('s1', { customerId: 'c1', amount: 120 });
 
     // Two payments should be created (100 for Jan, 20 for Feb)
     expect(tx.payment.create).toHaveBeenCalledTimes(2);
-    expect(tx.payment.create.mock.calls[0][0].data).toEqual(expect.objectContaining({
-      invoiceId: 'inv-jan',
-      amount: new Prisma.Decimal(100),
-    }));
-    expect(tx.payment.create.mock.calls[1][0].data).toEqual(expect.objectContaining({
-      invoiceId: 'inv-feb',
-      amount: new Prisma.Decimal(20),
-    }));
+    expect(tx.payment.create.mock.calls[0][0].data).toEqual(
+      expect.objectContaining({
+        invoiceId: 'inv-jan',
+        amount: new Prisma.Decimal(100),
+      }),
+    );
+    expect(tx.payment.create.mock.calls[1][0].data).toEqual(
+      expect.objectContaining({
+        invoiceId: 'inv-feb',
+        amount: new Prisma.Decimal(20),
+      }),
+    );
 
     // Jan is marked as paid, Feb is not
     expect(tx.invoice.update).toHaveBeenCalledTimes(1);
-    expect(tx.invoice.update.mock.calls[0][0]).toEqual(expect.objectContaining({
-      where: { id: 'inv-jan' },
-      data: { paidAt: expect.any(Date) },
-    }));
+    expect(tx.invoice.update.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        where: { id: 'inv-jan' },
+        data: { paidAt: expect.any(Date) },
+      }),
+    );
 
     // Customer balance is decremented by 120
     expect(tx.customer.update).toHaveBeenCalledTimes(1);
-    expect(tx.customer.update.mock.calls[0][0].data.balance.decrement.toString()).toBe('120');
+    expect(
+      tx.customer.update.mock.calls[0][0].data.balance.decrement.toString(),
+    ).toBe('120');
   });
 });
 
@@ -236,7 +248,9 @@ describe('PaymentService.record — full settlement', () => {
     expect(tx.invoice.update.mock.calls[0][0].data.paidAt).toBeInstanceOf(Date);
     // balance decrement only — no jarBalance write
     expect(tx.customer.update).toHaveBeenCalledTimes(1);
-    expect(tx.customer.update.mock.calls[0][0].data).not.toHaveProperty('jarBalance');
+    expect(tx.customer.update.mock.calls[0][0].data).not.toHaveProperty(
+      'jarBalance',
+    );
   });
 
   it('does NOT set paidAt on a partial payment', async () => {
@@ -252,7 +266,9 @@ describe('PaymentService.record — full settlement', () => {
 
     expect(tx.invoice.update).not.toHaveBeenCalled();
     expect(tx.customer.update).toHaveBeenCalledTimes(1);
-    expect(tx.customer.update.mock.calls[0][0].data).not.toHaveProperty('jarBalance');
+    expect(tx.customer.update.mock.calls[0][0].data).not.toHaveProperty(
+      'jarBalance',
+    );
   });
 
   it('sets paidAt on the second payment that completes the invoice', async () => {
@@ -288,6 +304,8 @@ describe('PaymentService.record — full settlement', () => {
     await sut.record('s1', { customerId: 'c1', amount: 250 });
 
     expect(tx.customer.update).toHaveBeenCalledTimes(1);
-    expect(tx.customer.update.mock.calls[0][0].data).not.toHaveProperty('jarBalance');
+    expect(tx.customer.update.mock.calls[0][0].data).not.toHaveProperty(
+      'jarBalance',
+    );
   });
 });

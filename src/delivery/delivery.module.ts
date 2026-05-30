@@ -18,7 +18,11 @@ import { WeeklyDeliveryPdfService } from './services/weekly-delivery-pdf.service
 // does not need to be imported here.
 @Module({
   imports: [AuditLogModule, PlatformFeeModule],
-  controllers: [DeliveryController, AdminDeliveryController, DeliveryPdfController],
+  controllers: [
+    DeliveryController,
+    AdminDeliveryController,
+    DeliveryPdfController,
+  ],
   providers: [
     DeliveryService,
     AdminDeliveryService,

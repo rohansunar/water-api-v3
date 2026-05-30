@@ -76,7 +76,10 @@ export class WeeklyDeliveryPdfService {
     const chunks: Buffer[] = [];
     doc.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
 
-    doc.fontSize(16).font('Helvetica-Bold').text(input.areaName, { align: 'center' });
+    doc
+      .fontSize(16)
+      .font('Helvetica-Bold')
+      .text(input.areaName, { align: 'center' });
     const title = `Weekly Deliveries (Sun–Sat) — ${this.formatDmy(input.weekStart)} to ${this.formatDmy(input.weekEnd)}`;
     doc.fontSize(11).font('Helvetica').text(title, { align: 'center' });
     doc
@@ -88,10 +91,15 @@ export class WeeklyDeliveryPdfService {
     doc.moveDown(0.5);
 
     // Table layout (kept minimal + predictable for easy printing).
-    const pageWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
-    const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
+    const pageWidth =
+      doc.page.width - doc.page.margins.left - doc.page.margins.right;
+    const clamp = (n: number, min: number, max: number) =>
+      Math.max(min, Math.min(max, n));
     const measureColWidth = (values: string[], min: number, max: number) => {
-      const widest = values.reduce((m, v) => Math.max(m, doc.widthOfString(v || '')), 0);
+      const widest = values.reduce(
+        (m, v) => Math.max(m, doc.widthOfString(v || '')),
+        0,
+      );
       return clamp(Math.ceil(widest + 10), min, max);
     };
 
@@ -163,7 +171,9 @@ export class WeeklyDeliveryPdfService {
       const fontSize = opts.fontSize ?? 8;
       doc.font(font).fontSize(fontSize);
 
-      const textHeight = doc.heightOfString(opts.text, { width: opts.w - pad * 2 });
+      const textHeight = doc.heightOfString(opts.text, {
+        width: opts.w - pad * 2,
+      });
       const textY =
         opts.valign === 'center'
           ? opts.y + Math.max(pad, (opts.h - textHeight) / 2)
@@ -266,7 +276,11 @@ export class WeeklyDeliveryPdfService {
 
       let x = doc.page.margins.left;
 
-      const drawBodyCell = (text: string, w: number, align: 'left' | 'center' | 'right') => {
+      const drawBodyCell = (
+        text: string,
+        w: number,
+        align: 'left' | 'center' | 'right',
+      ) => {
         drawCell({
           x,
           y,

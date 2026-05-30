@@ -87,9 +87,7 @@ function isOverrideEffective(o: FinishDayOverride): boolean {
  * dropped so the worker never trusts arbitrary jsonb shapes. Last entry for a
  * given customerId wins.
  */
-export function parseOverrides(
-  raw: unknown,
-): Map<string, FinishDayOverride> {
+export function parseOverrides(raw: unknown): Map<string, FinishDayOverride> {
   const map = new Map<string, FinishDayOverride>();
   if (!Array.isArray(raw)) return map;
 

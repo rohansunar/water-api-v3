@@ -7,13 +7,24 @@ import {
 
 describe('isReservedJarName', () => {
   it('matches the canonical name case-insensitively with surrounding whitespace', () => {
-    for (const name of ['Empty Jar', 'empty jar', '  EMPTY JAR  ', 'EmPtY jAr']) {
+    for (const name of [
+      'Empty Jar',
+      'empty jar',
+      '  EMPTY JAR  ',
+      'EmPtY jAr',
+    ]) {
       expect(isReservedJarName(name)).toBe(true);
     }
   });
 
   it('does not match nearby but distinct names', () => {
-    for (const name of ['Empty Jars', 'Empty', 'Jar', 'Empty-Jar', 'Emptyjar']) {
+    for (const name of [
+      'Empty Jars',
+      'Empty',
+      'Jar',
+      'Empty-Jar',
+      'Emptyjar',
+    ]) {
       expect(isReservedJarName(name)).toBe(false);
     }
   });

@@ -14,4 +14,3 @@ export class UpdateCustomerGeopointDto {
   @Max(180)
   lng!: number;
 }
-

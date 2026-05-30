@@ -6,10 +6,7 @@ import {
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { CreateProductDto } from '../dto/create-product.dto';
 import { UpdateProductDto } from '../dto/update-product.dto';
-import {
-  EMPTY_JAR_PRODUCT_NAME,
-  isReservedJarName,
-} from '../jar-product.util';
+import { EMPTY_JAR_PRODUCT_NAME, isReservedJarName } from '../jar-product.util';
 import { ProductImageStorageService } from './product-image-storage.service';
 
 const MAX_PRODUCT_IMAGES = 5;

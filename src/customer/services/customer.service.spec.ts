@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   AuditAction,
   AuditActorRole,
@@ -110,11 +114,10 @@ describe('CustomerService.updateGeopointForRider', () => {
   it('updates geopoint for a customer owned by the rider', async () => {
     const { sut, prisma } = makeSut({ updated: 1 });
 
-    const res = await sut.updateGeopointForRider(
-      'r1',
-      'c1',
-      { lat: 12.34, lng: 56.78 },
-    );
+    const res = await sut.updateGeopointForRider('r1', 'c1', {
+      lat: 12.34,
+      lng: 56.78,
+    });
 
     expect(prisma.$executeRaw).toHaveBeenCalled();
     expect(res).toEqual({ id: 'c1', lat: 12.34, lng: 56.78 });
@@ -201,7 +204,12 @@ describe('CustomerService.adjustJarBalance', () => {
       entityId: 'c1',
       action: AuditAction.UPDATED,
       actor,
-      snapshot: { before: 2, delta: 5, after: 7, reason: 'pre-rollout backfill' },
+      snapshot: {
+        before: 2,
+        delta: 5,
+        after: 7,
+        reason: 'pre-rollout backfill',
+      },
     });
     // Audit row must commit inside the same transaction as the update.
     expect(txArg).toBe(tx);
@@ -443,7 +451,11 @@ describe('CustomerService.create — customerCode', () => {
     // other future unique constraint must surface its original error so
     // tests upstream can detect it.
     const err = makeP2002(['someOtherField']);
-    const { sut } = makeCodeSut({ area: { codePrefix: 'P' }, nextSeq: 2, createError: err });
+    const { sut } = makeCodeSut({
+      area: { codePrefix: 'P' },
+      nextSeq: 2,
+      createError: err,
+    });
 
     await expect(sut.create('s1', baseDto)).rejects.toBe(err);
   });
@@ -526,7 +538,9 @@ describe('CustomerService.list — customerCode', () => {
 
     const res = await sut.list('s1', {});
 
-    expect(res.data[0]).toEqual(expect.objectContaining({ customerCode: 'P0001' }));
+    expect(res.data[0]).toEqual(
+      expect.objectContaining({ customerCode: 'P0001' }),
+    );
   });
 });
 

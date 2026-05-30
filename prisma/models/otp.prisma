@@ -4,14 +4,15 @@ enum UserRole {
 }
 
 model OtpCode {
-  id         String   @id @default(uuid())
+  id         String    @id @default(uuid())
   phone      String
   codeHash   String
   role       UserRole
   expiresAt  DateTime
-  attempts   Int      @default(0)
+  attempts   Int       @default(0)
   consumedAt DateTime?
-  createdAt  DateTime @default(now())
+  lockedAt   DateTime? // Timestamp when user was locked due to max attempts
+  createdAt  DateTime  @default(now())
 
   @@index([phone, role])
 }

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -10,7 +11,7 @@ import { ListInvoiceQueryDto } from '../dto/list-invoice.dto';
 
 @Injectable()
 export class InvoiceService {
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(private readonly prisma: PrismaService) {}
 
   async list(sellerId: string, q: ListInvoiceQueryDto) {
     const where: Prisma.InvoiceWhereInput = { sellerId };
@@ -120,35 +121,47 @@ export class InvoiceService {
     };
   }
 
-   /**
-    * Generates invoice for the previous month only (ignoring any provided month).
-    * This ensures invoices are always generated for prior month's delivery/sales data.
-    * Example: If current month is May, generates April invoice.
-    */
-   async generateForCustomer(
-     sellerId: string,
-     customerId: string,
-     month?: string, // Parameter ignored - always use previous month
-   ) {
-     const customer = await this.prisma.customer.findFirst({
-       where: { id: customerId, sellerId },
-     });
-     if (!customer) throw new NotFoundException('Customer not found');
+  /**
+   * Generates invoice for the previous month only (ignoring any provided month).
+   * This ensures invoices are always generated for prior month's delivery/sales data.
+   * Example: If current month is May, generates April invoice.
+   */
+  async generateForCustomer(
+    sellerId: string,
+    customerId: string,
+    month?: string, // Parameter ignored - always use previous month
+  ) {
+    const customer = await this.prisma.customer.findFirst({
+      where: { id: customerId, sellerId },
+    });
+    if (!customer) throw new NotFoundException('Customer not found');
 
-     // Always use previous month for delivery/sales invoicing
-     const targetMonth = monthsAgo(1);
-     const invoice = await this.buildAndUpsert(
-       sellerId,
-       customerId,
-       targetMonth,
-       monthRange(targetMonth),
-     );
-     return {
-       month: targetMonth,
-       generated: invoice !== null,
-       invoice,
-     };
-   }
+    // Always use previous month for delivery/sales invoicing
+    const targetMonth = monthsAgo(1);
+
+    // Check if invoice already exists for this customer and month
+    const existingInvoice = await this.prisma.invoice.findFirst({
+      where: { sellerId, customerId, month: targetMonth },
+    });
+
+    if (existingInvoice) {
+      throw new ConflictException(
+        `Invoice for month ${targetMonth} already exists for this customer`,
+      );
+    }
+
+    const invoice = await this.buildAndUpsert(
+      sellerId,
+      customerId,
+      targetMonth,
+      monthRange(targetMonth),
+    );
+    return {
+      month: targetMonth,
+      generated: invoice !== null,
+      invoice,
+    };
+  }
 
   /**
    * Builds (or refreshes) the monthly invoice for one customer and re-syncs
@@ -210,7 +223,8 @@ export class InvoiceService {
     // Phase 0 backfill + seller signup guarantee one `isJarProduct` per
     // seller; the lazy create here is a safety net so an invoice generation
     // can never NPE on a partially-initialised seller.
-    const jarProduct = jarProductInitial ?? (await this.ensureJarPrice(sellerId));
+    const jarProduct =
+      jarProductInitial ?? (await this.ensureJarPrice(sellerId));
     const jarPrice = jarProduct.price;
 
     const jarBalance = customer?.jarBalance ?? 0;
@@ -311,7 +325,9 @@ export class InvoiceService {
    * we create it on the fly and re-read its price so invoice generation never
    * blows up on a half-provisioned seller.
    */
-  private async ensureJarPrice(sellerId: string): Promise<{ price: Prisma.Decimal }> {
+  private async ensureJarPrice(
+    sellerId: string,
+  ): Promise<{ price: Prisma.Decimal }> {
     await ensureEmptyJarProduct(this.prisma, sellerId);
     const refetched = await this.prisma.product.findFirst({
       where: { sellerId, isJarProduct: true },
@@ -355,9 +371,9 @@ export class InvoiceService {
 
     const balance = latest
       ? latest.payments.reduce(
-        (bal, p) => bal.minus(p.amount),
-        latest.totalAmount,
-      )
+          (bal, p) => bal.minus(p.amount),
+          latest.totalAmount,
+        )
       : new Prisma.Decimal(0);
 
     await tx.customer.update({

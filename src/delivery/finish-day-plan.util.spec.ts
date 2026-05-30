@@ -16,9 +16,9 @@ describe('finish-day-plan.util', () => {
     });
 
     it('applies an explicit quantity, defaulting emptyReturned to it', () => {
-      expect(
-        resolveDeliveryPlan(3, { customerId: 'c1', quantity: 5 }),
-      ).toEqual({ quantity: 5, emptyReturned: 5, isSkipped: false });
+      expect(resolveDeliveryPlan(3, { customerId: 'c1', quantity: 5 })).toEqual(
+        { quantity: 5, emptyReturned: 5, isSkipped: false },
+      );
     });
 
     it('keeps a separate emptyReturned when provided', () => {
