@@ -10,7 +10,7 @@ Role required: `SELLER`
   2. `from` and/or `to` → range (`gte` / `lte`)
   3. neither → today (UTC)
 - Money fields are returned as fixed-point strings (`Decimal.toFixed(2)`) to avoid float drift.
-- `totalEmptyJarsOnHold` is computed across **all-time** deliveries (not the window) — it represents what is still out with customers.
+- `totalEmptyJarsOnHold` is sourced from `Customer.jarBalance` (the authoritative running counter maintained by delivery writes and manual adjustments) summed across all customers under the seller — it represents the total jars currently held by customers.
 
 ## Endpoints
 

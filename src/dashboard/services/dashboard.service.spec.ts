@@ -5,13 +5,15 @@ describe('DashboardService date ranges', () => {
     const prisma = {
       delivery: {
         findMany: jest.fn().mockResolvedValue([]),
-        groupBy: jest.fn().mockResolvedValue([]),
       },
       sale: {
         findMany: jest.fn().mockResolvedValue([]),
       },
       payment: {
         findMany: jest.fn().mockResolvedValue([]),
+      },
+      customer: {
+        aggregate: jest.fn().mockResolvedValue({ _sum: { jarBalance: 0 } }),
       },
     } as any;
 
@@ -35,6 +37,10 @@ describe('DashboardService date ranges', () => {
     });
     expect(prisma.sale.findMany).toHaveBeenCalled();
     expect(prisma.payment.findMany).toHaveBeenCalled();
+    expect(prisma.customer.aggregate).toHaveBeenCalledWith({
+      where: { sellerId: 'seller-1' },
+      _sum: { jarBalance: true },
+    });
   });
 
   it('treats q.to as inclusive day by using lt next-day-start (UTC)', async () => {

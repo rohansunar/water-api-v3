@@ -10,22 +10,19 @@ export class DashboardService {
   async summary(sellerId: string, q: DashboardQueryDto) {
     const range = this.resolveRange(q);
 
-    const [deliveries, sales, payments, jarAgg] = await Promise.all([
+    const [deliveries, sales, payments, jarHoldResult] = await Promise.all([
       this.prisma.delivery.findMany({
         where: { sellerId, deliveryDate: range },
       }),
       this.prisma.sale.findMany({
         where: { sellerId, date: range },
       }),
-      // Payments no longer have a `paymentDate`; a payment's time is the
-      // moment it was recorded, so the range filter uses `createdAt`.
       this.prisma.payment.findMany({
         where: { sellerId, createdAt: range },
       }),
-      this.prisma.delivery.groupBy({
-        by: ['customerId'],
+      this.prisma.customer.aggregate({
         where: { sellerId },
-        _sum: { quantity: true, emptyReturned: true },
+        _sum: { jarBalance: true },
       }),
     ]);
 
@@ -49,10 +46,7 @@ export class DashboardService {
       new Prisma.Decimal(0),
     );
 
-    const jarsOnHold = jarAgg.reduce(
-      (s, row) => s + (row._sum.quantity ?? 0) - (row._sum.emptyReturned ?? 0),
-      0,
-    );
+    const jarsOnHold = jarHoldResult._sum.jarBalance ?? 0;
 
     return {
       range: this.describeRange(q),
