@@ -38,9 +38,7 @@ export class InvoiceService {
 
     return invoices.map((inv) => ({
       ...inv,
-      pdfUrl: inv.invoicePdfPath
-        ? this.invoiceStorage.getPublicUrl(inv.invoicePdfPath)
-        : null,
+      pdfUrl: inv.invoicePdfPath ?? null,
     }));
   }
 
@@ -56,9 +54,7 @@ export class InvoiceService {
     const enriched = await this.enrichWithLineItems(sellerId, invoice);
     return {
       ...enriched,
-      pdfUrl: invoice.invoicePdfPath
-        ? this.invoiceStorage.getPublicUrl(invoice.invoicePdfPath)
-        : null,
+      pdfUrl: invoice.invoicePdfPath ?? null,
     };
   }
 
@@ -376,7 +372,7 @@ export class InvoiceService {
         return {
           ...invoice,
           invoicePdfPath: pdfPath,
-          pdfUrl: this.invoiceStorage.getPublicUrl(pdfPath),
+          pdfUrl: pdfPath,
         };
       } catch {
         return invoice;

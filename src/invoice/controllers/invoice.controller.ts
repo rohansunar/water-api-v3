@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Post,
@@ -78,6 +80,7 @@ export class InvoiceController {
   }
 
   @Post('customer/:customerId/generate')
+  @HttpCode(HttpStatus.CREATED)
   generateForCustomer(
     @CurrentUser() user: JwtPayload,
     @Param('customerId', ParseUUIDPipe) customerId: string,
