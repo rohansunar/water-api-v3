@@ -2,7 +2,10 @@ import {
   Injectable,
   NotFoundException,
   UnauthorizedException,
+  ConflictException,
+  BadRequestException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@prisma/client';
 import { OtpService } from '../../otp/services/otp.service';
@@ -10,6 +13,31 @@ import { PrismaService } from '../../prisma/services/prisma.service';
 import { JwtPayload } from '../../auth/auth.types';
 import { ensureEmptyJarProduct } from '../../product/jar-product.util';
 import { UpdateSellerProfileDto } from '../dto/update-profile.dto';
+
+function hasEmailConstraint(
+  err: Prisma.PrismaClientKnownRequestError,
+): boolean {
+  const target = err.meta?.target;
+  if (Array.isArray(target) && target.includes('email')) return true;
+
+  const constraintFields = (
+    err.meta as {
+      driverAdapterError?: {
+        cause?: {
+          constraint?: { fields?: string[] };
+        };
+      };
+    }
+  )?.driverAdapterError?.cause?.constraint?.fields;
+  if (
+    Array.isArray(constraintFields) &&
+    constraintFields.some((f) => f.includes('email'))
+  ) {
+    return true;
+  }
+
+  return false;
+}
 
 @Injectable()
 export class SellerService {
@@ -65,15 +93,33 @@ export class SellerService {
   }
 
   async updateProfile(sellerId: string, dto: UpdateSellerProfileDto) {
+    if (
+      dto.email !== undefined &&
+      dto.email !== null &&
+      dto.email.trim() === ''
+    ) {
+      throw new BadRequestException('Email cannot be empty');
+    }
     const data = {
       ...dto,
       expiryDate: dto.expiryDate ? new Date(dto.expiryDate) : undefined,
     };
-    const seller = await this.prisma.seller.update({
-      where: { id: sellerId },
-      data,
-    });
-    return this.toProfile(seller);
+    try {
+      const seller = await this.prisma.seller.update({
+        where: { id: sellerId },
+        data,
+      });
+      return this.toProfile(seller);
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002' &&
+        hasEmailConstraint(err)
+      ) {
+        throw new ConflictException('Email already exist in our system and used by another seller');
+      }
+      throw err;
+    }
   }
 
   private toProfile(seller: {

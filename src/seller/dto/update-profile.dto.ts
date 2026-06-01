@@ -5,6 +5,7 @@ import {
   IsString,
   MaxLength,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 export class UpdateSellerProfileDto {
@@ -21,7 +22,11 @@ export class UpdateSellerProfileDto {
   ownerName?: string;
 
   @IsOptional()
-  @IsEmail()
+  @ValidateIf(
+    (o: UpdateSellerProfileDto) =>
+      o.email !== undefined && o.email !== null && o.email !== '',
+  )
+  @IsEmail({}, { message: 'Invalid email address' })
   email?: string;
 
   @IsOptional()
