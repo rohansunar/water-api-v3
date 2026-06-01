@@ -52,33 +52,6 @@ export class InvoiceController {
     return this.invoices.getOne(user.sub, id);
   }
 
-  @Get(':id/pdf')
-  async downloadPdf(
-    @CurrentUser() user: JwtPayload,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Res() res: Response,
-  ) {
-    const invoice = await this.prisma.invoice.findFirst({
-      where: { id, sellerId: user.sub },
-      select: { id: true, invoicePdfPath: true },
-    });
-    if (!invoice) throw new NotFoundException('Invoice not found');
-    if (!invoice.invoicePdfPath) {
-      throw new NotFoundException('Invoice PDF has not been generated yet');
-    }
-
-    const buffer = await this.invoiceStorage.downloadPdfBuffer(
-      invoice.invoicePdfPath,
-    );
-
-    res.set({
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="invoice-${id}.pdf"`,
-      'Content-Length': buffer.length,
-    });
-    res.send(buffer);
-  }
-
   @Post('customer/:customerId/generate')
   @HttpCode(HttpStatus.CREATED)
   generateForCustomer(

@@ -75,8 +75,4 @@ export class CreateCustomerDto {
   @IsInt()
   @Min(0)
   routeOrder?: number;
-
-  @IsOptional()
-  @IsUUID()
-  riderId?: string;
 }

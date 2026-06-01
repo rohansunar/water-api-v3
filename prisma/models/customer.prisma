@@ -1,7 +1,6 @@
 model Customer {
   id              String      @id @default(uuid())
   sellerId        String
-  riderId         String?
   customerCode    String?
   name            String
   nameLocal       String?
@@ -18,7 +17,6 @@ model Customer {
   createdAt       DateTime    @default(now())
 
   seller             Seller              @relation(fields: [sellerId], references: [id])
-  rider              Rider?              @relation(fields: [riderId], references: [id])
   deliveryDayAndArea DeliveryDayAndArea? @relation(fields: [deliveryDayAndAreaId], references: [id])
   deliveries         Delivery[]
   sales              Sale[]
@@ -34,5 +32,4 @@ model Customer {
   @@index([sellerId, phone])
   @@index([sellerId, name])
   @@index([sellerId, nameLocal])
-  @@index([riderId])
 }

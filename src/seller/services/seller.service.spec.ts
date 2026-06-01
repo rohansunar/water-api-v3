@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { SellerService } from './seller.service';
 import type { PrismaService } from '../../prisma/services/prisma.service';
@@ -16,11 +20,7 @@ const makeSut = (seed: { seller?: unknown; updateError?: unknown } = {}) => {
     },
   } as unknown as PrismaService;
 
-  const sut = new SellerService(
-    prisma,
-    noopOtp() as any,
-    noopJwt() as any,
-  );
+  const sut = new SellerService(prisma, noopOtp() as any, noopJwt() as any);
   return { sut, prisma };
 };
 
@@ -74,9 +74,9 @@ describe('SellerService', () => {
       const err = makeP2002(['phone']);
       const { sut } = makeSut({ seller: { id: 's1' }, updateError: err });
 
-      await expect(sut.updateProfile('s1', { phone: 'new-phone' })).rejects.toBe(
-        err,
-      );
+      await expect(
+        sut.updateProfile('s1', { phone: 'new-phone' }),
+      ).rejects.toBe(err);
     });
   });
 });

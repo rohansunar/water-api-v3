@@ -116,7 +116,9 @@ export class SellerService {
         err.code === 'P2002' &&
         hasEmailConstraint(err)
       ) {
-        throw new ConflictException('Email already exist in our system and used by another seller');
+        throw new ConflictException(
+          'Email already exist in our system and used by another seller',
+        );
       }
       throw err;
     }

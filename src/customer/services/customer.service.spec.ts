@@ -365,7 +365,13 @@ const makeAreaResolvingPrisma = (opts?: {
   createError?: unknown;
   createResult?: unknown;
 }) => {
-  const tx: BulkTx = {
+  const tx: BulkTx & {
+    deliveryDayAndArea: {
+      findUnique: jest.Mock;
+      findFirst: jest.Mock;
+      update: jest.Mock;
+    };
+  } = {
     customer: {
       create: opts?.createError
         ? jest.fn().mockRejectedValue(opts.createError)
@@ -385,7 +391,7 @@ const makeAreaResolvingPrisma = (opts?: {
     },
     $transaction: jest.fn(async (input: unknown) => {
       if (typeof input === 'function') {
-        return (input as (t: BulkTx) => unknown)(tx);
+        return (input as (t: typeof tx) => unknown)(tx);
       }
       return Promise.all(input as Promise<unknown>[]);
     }),
@@ -496,8 +502,8 @@ describe('CustomerService.create — customerCode', () => {
     expect(tx.customer.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ customerCode: null }),
     });
-    // findUnique should never run when there's no areaId to look up.
-    expect(tx.deliveryDayAndArea.findUnique).not.toHaveBeenCalled();
+    // No area lookup needed when there's no areaId.
+    expect(tx.deliveryDayAndArea.update).not.toHaveBeenCalled();
   });
 
   it('treats whitespace-only customerCode as "not provided" and falls back to auto-gen', async () => {

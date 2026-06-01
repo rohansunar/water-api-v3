@@ -224,16 +224,15 @@ export class InvoiceService {
       jarProductInitial ?? (await this.ensureJarPrice(sellerId));
     const jarPrice = jarProduct.price;
 
-    const jarBalance = customer?.jarBalance ?? 0;
-
+    
     const jarsDeliveryRate = customer!.pricePerJar;
     const jarsOnHoldRate = jarPrice;
+    
+    const jarsOnHoldQuantity = customer?.jarBalance ?? 0;
+    const jarsOnHoldTotal = jarsOnHoldRate.mul(jarsOnHoldQuantity);
 
     const jarsDeliveryQuantity = deliveries.reduce((s, d) => s + d.quantity, 0);
     const jarsDeliveryTotal = jarsDeliveryRate.mul(jarsDeliveryQuantity);
-
-    const jarsOnHoldQuantity = jarBalance;
-    const jarsOnHoldTotal = jarsOnHoldRate.mul(jarsOnHoldQuantity);
 
     const waterDeliveryTotal = deliveries.reduce(
       (s, d) => s.plus(d.unitPrice.mul(d.quantity)),
@@ -307,6 +306,11 @@ export class InvoiceService {
       });
 
       await this.syncCustomerBalance(tx, customerId);
+
+      await tx.customer.update({
+        where: { id: customerId },
+        data: { jarBalance: 0 },
+      });
 
       try {
         const pdfBuffer = await this.invoicePdf.generate({

@@ -80,10 +80,6 @@ export class UpdateCustomerDto {
   routeOrder?: number;
 
   @IsOptional()
-  @IsUUID()
-  riderId?: string;
-
-  @IsOptional()
   @IsBoolean()
   isActive?: boolean;
 }

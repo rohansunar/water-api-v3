@@ -7,7 +7,6 @@ Role required: `SELLER`
 - Each `Customer` belongs to exactly one seller (`sellerId`).
 - Customers are sorted by their delivery day-and-area name → `routeOrder` → `name` to mirror a rider's route.
 - `softDelete` flips `isActive` to `false`; the row is preserved for invoicing/history.
-- Optional `riderId` must belong to the same seller (else `403`).
 - CSV bulk upload validates each row independently and returns successes + per-row errors. Phone numbers must match E.164.
 
 ## Endpoints

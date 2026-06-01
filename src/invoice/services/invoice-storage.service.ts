@@ -13,17 +13,6 @@ export class InvoiceStorageService {
     return data.publicUrl;
   }
 
-  async downloadPdfBuffer(pathOrUrl: string): Promise<Buffer> {
-    const url = /^https?:\/\//i.test(pathOrUrl)
-      ? pathOrUrl
-      : this.getPublicUrl(pathOrUrl);
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new NotFoundException('Invoice PDF file not found in storage');
-    }
-    return Buffer.from(await response.arrayBuffer());
-  }
-
   async uploadInvoicePdf(
     sellerId: string,
     invoiceId: string,

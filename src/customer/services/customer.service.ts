@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -95,10 +94,6 @@ export class CustomerService {
   }
 
   async create(sellerId: string, dto: CreateCustomerDto) {
-    if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
-
-    // Empty/whitespace manual code is treated as "not provided" so the
-    // auto-gen path can still fire (locked decision 5).
     const manualCode = dto.customerCode?.trim() || null;
 
     try {
@@ -179,7 +174,6 @@ export class CustomerService {
         createdAt: c.createdAt,
         deliveryDayAndAreaName: c.deliveryDayAndArea?.name ?? null,
       })),
-      // Preserve response shape: `skip` remains the requested page number.
       skip: query.skip && query.skip > 0 ? query.skip : 0,
       limit: params.limit,
       total,
@@ -197,7 +191,6 @@ export class CustomerService {
 
   async update(sellerId: string, id: string, dto: UpdateCustomerDto) {
     await this.assertOwned(sellerId, id);
-    if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
     try {
       return await this.prisma.customer.update({ where: { id }, data: dto });
     } catch (err) {
@@ -238,9 +231,6 @@ export class CustomerService {
     dto: AdjustJarBalanceDto,
     actor: AuditActor,
   ): Promise<{ before: number; after: number; delta: number; reason: string }> {
-    // DTO validation enforces `reason` is non-empty + length-capped. We trim
-    // here as defence-in-depth so the persisted audit row never carries
-    // surrounding whitespace.
     const reason = dto.reason.trim();
     if (!reason) {
       throw new BadRequestException('reason is required');
@@ -274,13 +264,6 @@ export class CustomerService {
     });
 
     return { before, after, delta: dto.delta, reason };
-  }
-
-  private async assertOwned(sellerId: string, id: string) {
-    const customer = await this.prisma.customer.findFirst({
-      where: { id, sellerId },
-    });
-    if (!customer) throw new NotFoundException('Customer not found');
   }
 
   async bulkUploadCsv(sellerId: string, buffer: Buffer) {
@@ -320,11 +303,6 @@ export class CustomerService {
       });
     });
 
-    // Per-row mini-transactions instead of one big tx: a P2002 from a
-    // duplicate customerCode aborts the connection's tx state in
-    // Postgres, so a shared tx would kill every subsequent row. Each
-    // row still gets its own atomic { allocate seq + create customer }
-    // pair, which is the only invariant that matters here.
     let created = 0;
     for (const { rowNum, data, lat, lng, areaName } of parsedRows) {
       try {
@@ -376,12 +354,11 @@ export class CustomerService {
     };
   }
 
-  private async assertRiderInSeller(sellerId: string, riderId: string) {
-    const rider = await this.prisma.rider.findFirst({
-      where: { id: riderId, sellerId },
+  private async assertOwned(sellerId: string, id: string) {
+    const customer = await this.prisma.customer.findFirst({
+      where: { id, sellerId },
     });
-    if (!rider)
-      throw new ForbiddenException('Rider does not belong to this seller');
+    if (!customer) throw new NotFoundException('Customer not found');
   }
 
   private normalizeRow(
@@ -389,7 +366,10 @@ export class CustomerService {
     _rowNum: number,
   ):
     | {
-        data: Omit<Prisma.CustomerCreateManyInput, 'sellerId'>;
+        data: Omit<
+          Prisma.CustomerCreateManyInput,
+          'sellerId' | 'deliveryDayAndAreaId'
+        >;
         lat?: number;
         lng?: number;
       }
@@ -439,7 +419,6 @@ export class CustomerService {
 
     const area = raw.area?.trim();
     if (area) {
-      // Area name validation - will be resolved to UUID later in bulkUploadCsv
       if (area.length > 100) {
         return { error: 'area name is too long (max 100 characters)' };
       }
