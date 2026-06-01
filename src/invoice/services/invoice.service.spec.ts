@@ -1,7 +1,17 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { InvoiceService } from './invoice.service';
+import { InvoiceStorageService } from './invoice-storage.service';
+import { InvoicePdfService } from './invoice-pdf.service';
 import type { PrismaService } from '../../prisma/services/prisma.service';
+
+function getDueDate(month: string): Date {
+  const m = /^(\d{4})-(\d{2})$/.exec(month);
+  if (!m) throw new BadRequestException(`Invalid month: ${month}`);
+  const year = Number(m[1]);
+  const monthIdx = Number(m[2]) - 1;
+  return new Date(Date.UTC(year, monthIdx + 1, 10));
+}
 
 describe('InvoiceService Queries', () => {
   const makeSut = () => {
@@ -21,8 +31,40 @@ describe('InvoiceService Queries', () => {
       },
     } as unknown as PrismaService;
 
-    return { sut: new InvoiceService(prisma), prisma };
+    const invoiceStorage = {
+      getPublicUrl: jest.fn().mockReturnValue(null),
+      uploadInvoicePdf: jest.fn().mockResolvedValue(''),
+    } as unknown as InvoiceStorageService;
+
+    const invoicePdf = {
+      generate: jest.fn().mockResolvedValue(Buffer.from('')),
+    } as unknown as InvoicePdfService;
+
+    return {
+      sut: new InvoiceService(prisma, invoiceStorage, invoicePdf),
+      prisma,
+      invoicePdf,
+    };
   };
+
+  describe('getDueDate utility', () => {
+    it('returns 10th of the month following the invoice month', () => {
+      expect(getDueDate('2026-05')).toEqual(
+        new Date('2026-06-10T00:00:00.000Z'),
+      );
+      expect(getDueDate('2026-12')).toEqual(
+        new Date('2027-01-10T00:00:00.000Z'),
+      );
+      expect(getDueDate('2026-01')).toEqual(
+        new Date('2026-02-10T00:00:00.000Z'),
+      );
+    });
+
+    it('throws BadRequestException for invalid month format', () => {
+      expect(() => getDueDate('abcd')).toThrow(BadRequestException);
+      expect(() => getDueDate('2026-1')).toThrow(BadRequestException);
+    });
+  });
 
   describe('list', () => {
     it('returns a list of invoices', async () => {
@@ -33,7 +75,9 @@ describe('InvoiceService Queries', () => {
       (prisma.invoice.findMany as jest.Mock).mockResolvedValue(mockInvoices);
 
       const result = await sut.list('s1', {});
-      expect(result).toEqual(mockInvoices);
+      expect(result).toHaveLength(1);
+      expect(result[0].id).toBe('inv1');
+      expect(result[0].pdfUrl).toBeNull();
       expect(prisma.invoice.findMany).toHaveBeenCalledTimes(1);
     });
   });

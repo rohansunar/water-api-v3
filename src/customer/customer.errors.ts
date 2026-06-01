@@ -1,12 +1,14 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
-function hasCustomerCodeConstraint(err: Prisma.PrismaClientKnownRequestError): boolean {
+function hasCustomerCodeConstraint(
+  err: Prisma.PrismaClientKnownRequestError,
+): boolean {
   const target = err.meta?.target;
   if (Array.isArray(target) && target.includes('customerCode')) return true;
 
-  const constraintFields =
-    (err.meta as any)?.driverAdapterError?.cause?.constraint?.fields;
+  const constraintFields = (err.meta as any)?.driverAdapterError?.cause
+    ?.constraint?.fields;
   if (
     Array.isArray(constraintFields) &&
     constraintFields.some((f: string) => f.includes('customerCode'))

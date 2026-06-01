@@ -3,6 +3,8 @@ model Invoice {
   sellerId        String
   customerId      String
   month           String
+  invoiceNumber   String?   @unique
+  invoicePdfPath  String?
   periodFrom      DateTime  @db.Date
   periodTo        DateTime  @db.Date
   jarsDeliveryQuantity Int     @default(0)
