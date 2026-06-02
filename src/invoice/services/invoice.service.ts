@@ -9,7 +9,11 @@ import { PrismaService } from '../../prisma/services/prisma.service';
 import { ensureEmptyJarProduct } from '../../product/jar-product.util';
 import { ListInvoiceQueryDto } from '../dto/list-invoice.dto';
 import { InvoiceStorageService } from './invoice-storage.service';
-import { InvoicePdfService } from './invoice-pdf.service';
+import {
+  InvoicePdfService,
+  InvoicePdfData,
+  SellerPdfData,
+} from './invoice-pdf.service';
 
 @Injectable()
 export class InvoiceService {
@@ -42,22 +46,6 @@ export class InvoiceService {
     }));
   }
 
-  async getOne(sellerId: string, id: string) {
-    const invoice = await this.prisma.invoice.findFirst({
-      where: { id, sellerId },
-      include: {
-        customer: true,
-        payments: { orderBy: { createdAt: 'desc' } },
-      },
-    });
-    if (!invoice) throw new NotFoundException('Invoice not found');
-    const enriched = await this.enrichWithLineItems(sellerId, invoice);
-    return {
-      ...enriched,
-      pdfUrl: invoice.invoicePdfPath ?? null,
-    };
-  }
-
   async getForCustomer(sellerId: string, customerId: string) {
     const customer = await this.prisma.customer.findFirst({
       where: { id: customerId, sellerId },
@@ -75,50 +63,6 @@ export class InvoiceService {
         payments: { orderBy: { createdAt: 'desc' } },
       },
     });
-  }
-
-  private async enrichWithLineItems<
-    T extends {
-      customerId: string;
-      month: string;
-      totalAmount: Prisma.Decimal;
-      payments: { amount: Prisma.Decimal }[];
-    },
-  >(sellerId: string, invoice: T) {
-    const { from, endExclusive } = monthRange(invoice.month);
-    const [deliveries, sales] = await Promise.all([
-      this.prisma.delivery.findMany({
-        where: {
-          sellerId,
-          customerId: invoice.customerId,
-          deliveryDate: { gte: from, lt: endExclusive },
-        },
-        orderBy: { deliveryDate: 'asc' },
-      }),
-      this.prisma.sale.findMany({
-        where: {
-          sellerId,
-          customerId: invoice.customerId,
-          paymentType: PaymentType.BILL,
-          date: { gte: from, lt: endExclusive },
-        },
-        orderBy: { date: 'asc' },
-        include: { product: { select: { id: true, name: true } } },
-      }),
-    ]);
-
-    const paid = invoice.payments.reduce(
-      (s, p) => s.plus(p.amount),
-      new Prisma.Decimal(0),
-    );
-    const outstanding = invoice.totalAmount.minus(paid);
-
-    return {
-      ...invoice,
-      lineItems: { deliveries, sales },
-      paidTotal: paid.toFixed(2),
-      outstanding: outstanding.toFixed(2),
-    };
   }
 
   async generateForCustomer(
@@ -173,6 +117,7 @@ export class InvoiceService {
     range: { from: Date; periodTo: Date; endExclusive: Date },
   ) {
     const { from, periodTo, endExclusive } = range;
+
     const [deliveries, sales, prevUnpaid, customer, jarProductInitial, seller] =
       await Promise.all([
         this.prisma.delivery.findMany({
@@ -220,49 +165,28 @@ export class InvoiceService {
         }),
       ]);
 
+    if (!customer) {
+      throw new NotFoundException(`Customer ${customerId} not found`);
+    }
+
     const jarProduct =
       jarProductInitial ?? (await this.ensureJarPrice(sellerId));
     const jarPrice = jarProduct.price;
 
-    
-    const jarsDeliveryRate = customer!.pricePerJar;
-    const jarsOnHoldRate = jarPrice;
-    
-    const jarsOnHoldQuantity = customer?.jarBalance ?? 0;
-    const jarsOnHoldTotal = jarsOnHoldRate.mul(jarsOnHoldQuantity);
-
-    const jarsDeliveryQuantity = deliveries.reduce((s, d) => s + d.quantity, 0);
-    const jarsDeliveryTotal = jarsDeliveryRate.mul(jarsDeliveryQuantity);
-
-    const waterDeliveryTotal = deliveries.reduce(
-      (s, d) => s.plus(d.unitPrice.mul(d.quantity)),
-      new Prisma.Decimal(0),
-    );
-
-    const productsSoldQty = sales.length;
-    const productsSoldTotal = sales.reduce(
-      (s, p) => s.plus(p.totalAmount),
-      new Prisma.Decimal(0),
-    );
-
-    const previousBalance = prevUnpaid.reduce((s, inv) => {
-      const paid = inv.payments.reduce(
-        (p, x) => p.plus(x.amount),
-        new Prisma.Decimal(0),
-      );
-      return s.plus(inv.totalAmount.minus(paid));
-    }, new Prisma.Decimal(0));
-
-    const totalAmount = waterDeliveryTotal
-      .plus(productsSoldTotal)
-      .plus(jarsOnHoldTotal)
-      .plus(previousBalance);
+    const calculations = this.calculateInvoiceAmounts({
+      deliveries,
+      sales,
+      prevUnpaidInvoices: prevUnpaid,
+      customerPricePerJar: customer.pricePerJar,
+      jarPrice,
+      jarBalance: customer.jarBalance,
+    });
 
     if (
       deliveries.length === 0 &&
       sales.length === 0 &&
-      previousBalance.isZero() &&
-      jarsOnHoldQuantity === 0
+      calculations.previousBalance.isZero() &&
+      calculations.jarsOnHoldQuantity === 0
     ) {
       return null;
     }
@@ -270,33 +194,25 @@ export class InvoiceService {
     const invoiceData = {
       periodFrom: from,
       periodTo,
-      jarsDeliveryQuantity,
-      jarsDeliveryRate,
-      jarsDeliveryTotal,
-      jarsOnHoldQuantity,
-      jarsOnHoldRate,
-      jarsOnHoldTotal,
-      productsSoldQty,
-      productsSoldTotal,
-      previousBalance,
-      totalAmount,
+      jarsDeliveryQuantity: calculations.jarsDeliveryQuantity,
+      jarsDeliveryRate: calculations.jarsDeliveryRate,
+      jarsDeliveryTotal: calculations.jarsDeliveryTotal,
+      jarsOnHoldQuantity: calculations.jarsOnHoldQuantity,
+      jarsOnHoldRate: calculations.jarsOnHoldRate,
+      jarsOnHoldTotal: calculations.jarsOnHoldTotal,
+      productsSoldQty: calculations.productsSoldQty,
+      productsSoldTotal: calculations.productsSoldTotal,
+      previousBalance: calculations.previousBalance,
+      totalAmount: calculations.totalAmount,
     };
 
     return this.prisma.$transaction(async (tx) => {
-      const monthCount = await tx.invoice.count({
-        where: { sellerId, month },
-      });
+      const monthCount = await tx.invoice.count({ where: { sellerId, month } });
       const invoiceNumber = `INV-${month.replace('-', '')}-${String(monthCount + 1).padStart(4, '0')}`;
 
       const invoice = await tx.invoice.upsert({
         where: { customerId_month: { customerId, month } },
-        create: {
-          sellerId,
-          customerId,
-          month,
-          invoiceNumber,
-          ...invoiceData,
-        },
+        create: { sellerId, customerId, month, invoiceNumber, ...invoiceData },
         update: { ...invoiceData },
         include: {
           customer: {
@@ -312,76 +228,200 @@ export class InvoiceService {
         data: { jarBalance: 0 },
       });
 
-      try {
-        const pdfBuffer = await this.invoicePdf.generate({
-          invoiceNumber: invoice.invoiceNumber,
-          customerName: invoice.customer.name,
-          customerCode: invoice.customer.customerCode,
-          customerPhone: invoice.customer.phone,
-          month,
-          periodFrom: from,
-          periodTo,
-          dueDate: getDueDate(month),
-          jarsDeliveryQuantity,
-          jarsDeliveryRate,
-          jarsDeliveryTotal,
-          jarsOnHoldQuantity,
-          jarsOnHoldRate,
-          jarsOnHoldTotal,
-          productsSoldQty,
-          productsSoldTotal,
-          previousBalance,
-          adjustments: undefined,
-          totalAmount,
-          seller: seller
-            ? {
-                businessName: seller.businessName,
-                ownerName: seller.ownerName,
-                phone: seller.phone,
-                email: seller.email,
-                address: seller.address,
-                state: seller.state,
-                pincode: seller.pincode,
-                country: seller.country,
-                gstNumber: seller.gstNumber,
-                fssaiNumber: seller.fssaiNumber,
-                tradeLicense: seller.tradeLicense,
-              }
-            : {
-                businessName: null,
-                ownerName: null,
-                phone: '',
-                email: null,
-                address: null,
-                state: null,
-                pincode: null,
-                country: null,
-                gstNumber: null,
-                fssaiNumber: null,
-                tradeLicense: null,
-              },
-        });
-
-        const pdfPath = await this.invoiceStorage.uploadInvoicePdf(
-          sellerId,
-          invoice.id,
-          pdfBuffer,
-        );
-
-        await tx.invoice.update({
-          where: { id: invoice.id },
-          data: { invoicePdfPath: pdfPath },
-        });
-
-        return {
-          ...invoice,
-          invoicePdfPath: pdfPath,
-          pdfUrl: pdfPath,
-        };
-      } catch {
-        return invoice;
-      }
+      return this.generateAndAttachPdf(
+        tx,
+        invoice,
+        seller,
+        sellerId,
+        month,
+        from,
+        periodTo,
+        calculations.jarsDeliveryQuantity,
+        calculations.jarsDeliveryRate,
+        calculations.jarsDeliveryTotal,
+        calculations.jarsOnHoldQuantity,
+        calculations.jarsOnHoldRate,
+        calculations.jarsOnHoldTotal,
+        calculations.productsSoldQty,
+        calculations.productsSoldTotal,
+        calculations.previousBalance,
+        calculations.totalAmount,
+      );
     });
+  }
+
+  private calculateInvoiceAmounts(params: {
+    deliveries: { quantity: number; unitPrice: Prisma.Decimal }[];
+    sales: { totalAmount: Prisma.Decimal }[];
+    prevUnpaidInvoices: {
+      totalAmount: Prisma.Decimal;
+      payments: { amount: Prisma.Decimal }[];
+    }[];
+    customerPricePerJar: Prisma.Decimal;
+    jarPrice: Prisma.Decimal;
+    jarBalance: number;
+  }) {
+    const {
+      deliveries,
+      sales,
+      prevUnpaidInvoices,
+      customerPricePerJar,
+      jarPrice,
+      jarBalance,
+    } = params;
+
+    const jarsOnHoldQuantity = jarBalance ?? 0;
+    const jarsOnHoldTotal = jarPrice.mul(jarsOnHoldQuantity);
+
+    const jarsDeliveryQuantity = deliveries.reduce(
+      (sum, d) => sum + d.quantity,
+      0,
+    );
+    const jarsDeliveryTotal = customerPricePerJar.mul(jarsDeliveryQuantity);
+
+    const waterDeliveryTotal = deliveries.reduce(
+      (sum, d) => sum.plus(d.unitPrice.mul(d.quantity)),
+      new Prisma.Decimal(0),
+    );
+
+    const productsSoldQty = sales.length;
+    const productsSoldTotal = sales.reduce(
+      (sum, s) => sum.plus(s.totalAmount),
+      new Prisma.Decimal(0),
+    );
+
+    const previousBalance = prevUnpaidInvoices.reduce((sum, inv) => {
+      const paid = inv.payments.reduce(
+        (paymentSum, p) => paymentSum.plus(p.amount),
+        new Prisma.Decimal(0),
+      );
+      return sum.plus(inv.totalAmount.minus(paid));
+    }, new Prisma.Decimal(0));
+
+    const totalAmount = waterDeliveryTotal
+      .plus(productsSoldTotal)
+      .plus(jarsOnHoldTotal)
+      .plus(previousBalance);
+
+    return {
+      jarsDeliveryQuantity,
+      jarsDeliveryRate: customerPricePerJar,
+      jarsDeliveryTotal,
+      jarsOnHoldQuantity,
+      jarsOnHoldRate: jarPrice,
+      jarsOnHoldTotal,
+      productsSoldQty,
+      productsSoldTotal,
+      previousBalance,
+      totalAmount,
+    };
+  }
+
+  private async generateAndAttachPdf(
+    tx: Prisma.TransactionClient,
+    invoice: {
+      id: string;
+      invoiceNumber: string | null;
+      customer: {
+        name: string;
+        customerCode: string | null;
+        phone: string | null;
+      };
+    },
+    seller: {
+      businessName: string | null;
+      ownerName: string | null;
+      phone: string | null;
+      email: string | null;
+      address: string | null;
+      state: string | null;
+      pincode: string | null;
+      country: string | null;
+      gstNumber: string | null;
+      fssaiNumber: string | null;
+      tradeLicense: string | null;
+    } | null,
+    sellerId: string,
+    month: string,
+    from: Date,
+    periodTo: Date,
+    jarsDeliveryQuantity: number,
+    jarsDeliveryRate: Prisma.Decimal,
+    jarsDeliveryTotal: Prisma.Decimal,
+    jarsOnHoldQuantity: number,
+    jarsOnHoldRate: Prisma.Decimal,
+    jarsOnHoldTotal: Prisma.Decimal,
+    productsSoldQty: number,
+    productsSoldTotal: Prisma.Decimal,
+    previousBalance: Prisma.Decimal,
+    totalAmount: Prisma.Decimal,
+  ) {
+    const sellerInfo = seller
+      ? {
+          businessName: seller.businessName,
+          ownerName: seller.ownerName,
+          phone: seller.phone ?? '',
+          email: seller.email,
+          address: seller.address,
+          state: seller.state,
+          pincode: seller.pincode,
+          country: seller.country,
+          gstNumber: seller.gstNumber,
+          fssaiNumber: seller.fssaiNumber,
+          tradeLicense: seller.tradeLicense,
+        }
+      : {
+          businessName: null,
+          ownerName: null,
+          phone: '',
+          email: null,
+          address: null,
+          state: null,
+          pincode: null,
+          country: null,
+          gstNumber: null,
+          fssaiNumber: null,
+          tradeLicense: null,
+        };
+
+    try {
+      const pdfBuffer = await this.invoicePdf.generate({
+        invoiceNumber: invoice.invoiceNumber,
+        customerName: invoice.customer.name,
+        customerCode: invoice.customer.customerCode,
+        customerPhone: invoice.customer.phone ?? '',
+        month,
+        periodFrom: from,
+        periodTo,
+        dueDate: getDueDate(month),
+        jarsDeliveryQuantity,
+        jarsDeliveryRate,
+        jarsDeliveryTotal,
+        jarsOnHoldQuantity,
+        jarsOnHoldRate,
+        jarsOnHoldTotal,
+        productsSoldQty,
+        productsSoldTotal,
+        previousBalance,
+        totalAmount,
+        seller: sellerInfo,
+      });
+
+      const pdfPath = await this.invoiceStorage.uploadInvoicePdf(
+        sellerId,
+        invoice.id,
+        pdfBuffer,
+      );
+
+      await tx.invoice.update({
+        where: { id: invoice.id },
+        data: { invoicePdfPath: pdfPath },
+      });
+
+      return { ...invoice, invoicePdfPath: pdfPath, pdfUrl: pdfPath };
+    } catch (error) {
+      return invoice;
+    }
   }
 
   private async ensureJarPrice(

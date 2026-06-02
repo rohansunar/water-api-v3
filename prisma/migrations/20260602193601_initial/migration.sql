@@ -102,7 +102,6 @@ CREATE TABLE "CashCollection" (
 CREATE TABLE "Customer" (
     "id" TEXT NOT NULL,
     "sellerId" TEXT NOT NULL,
-    "riderId" TEXT,
     "customerCode" TEXT,
     "name" TEXT NOT NULL,
     "nameLocal" TEXT,
@@ -158,14 +157,18 @@ CREATE TABLE "Invoice" (
     "sellerId" TEXT NOT NULL,
     "customerId" TEXT NOT NULL,
     "month" TEXT NOT NULL,
+    "invoiceNumber" TEXT,
+    "invoicePdfPath" TEXT,
     "periodFrom" DATE NOT NULL,
     "periodTo" DATE NOT NULL,
     "jarsDeliveryQuantity" INTEGER NOT NULL DEFAULT 0,
+    "jarsDeliveryRate" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     "jarsDeliveryTotal" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     "jarsOnHoldQuantity" INTEGER NOT NULL DEFAULT 0,
+    "jarsOnHoldRate" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     "jarsOnHoldTotal" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-    "jarsReturned" INTEGER NOT NULL DEFAULT 0,
-    "productsTotal" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    "productsSoldQty" INTEGER NOT NULL DEFAULT 0,
+    "productsSoldTotal" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     "previousBalance" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     "adjustments" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     "adjustmentNote" TEXT,
@@ -186,6 +189,7 @@ CREATE TABLE "OtpCode" (
     "expiresAt" TIMESTAMP(3) NOT NULL,
     "attempts" INTEGER NOT NULL DEFAULT 0,
     "consumedAt" TIMESTAMP(3),
+    "lockedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "OtpCode_pkey" PRIMARY KEY ("id")
@@ -381,9 +385,6 @@ CREATE INDEX "Customer_sellerId_name_idx" ON "Customer"("sellerId", "name");
 CREATE INDEX "Customer_sellerId_nameLocal_idx" ON "Customer"("sellerId", "nameLocal");
 
 -- CreateIndex
-CREATE INDEX "Customer_riderId_idx" ON "Customer"("riderId");
-
--- CreateIndex
 CREATE UNIQUE INDEX "Customer_sellerId_customerCode_key" ON "Customer"("sellerId", "customerCode");
 
 -- CreateIndex
@@ -403,6 +404,9 @@ CREATE INDEX "DeliveryDayAndArea_sellerId_isActive_idx" ON "DeliveryDayAndArea"(
 
 -- CreateIndex
 CREATE UNIQUE INDEX "DeliveryDayAndArea_sellerId_name_key" ON "DeliveryDayAndArea"("sellerId", "name");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Invoice_invoiceNumber_key" ON "Invoice"("invoiceNumber");
 
 -- CreateIndex
 CREATE INDEX "Invoice_sellerId_month_idx" ON "Invoice"("sellerId", "month");
@@ -478,9 +482,6 @@ ALTER TABLE "CashCollection" ADD CONSTRAINT "CashCollection_verifiedBySellerId_f
 
 -- AddForeignKey
 ALTER TABLE "Customer" ADD CONSTRAINT "Customer_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "Customer" ADD CONSTRAINT "Customer_riderId_fkey" FOREIGN KEY ("riderId") REFERENCES "Rider"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Customer" ADD CONSTRAINT "Customer_deliveryDayAndAreaId_fkey" FOREIGN KEY ("deliveryDayAndAreaId") REFERENCES "DeliveryDayAndArea"("id") ON DELETE SET NULL ON UPDATE CASCADE;

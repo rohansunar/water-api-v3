@@ -8,7 +8,6 @@ model Rider {
   createdAt     DateTime     @default(now())
 
   seller           Seller           @relation(fields: [sellerId], references: [id])
-  customers        Customer[]
   deliveries       Delivery[]
   sales            Sale[]
   cashCollections  CashCollection[]

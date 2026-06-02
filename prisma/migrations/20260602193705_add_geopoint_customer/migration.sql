@@ -1,5 +1,4 @@
 CREATE EXTENSION IF NOT EXISTS postgis;
-
 -- Add geography column to customer_addresses
 ALTER TABLE "Customer"
 ADD COLUMN "getpoint" geography(Point, 4326);

@@ -6,7 +6,6 @@ import {
 import { PaymentMethod, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { CreatePaymentDto } from '../dto/create-payment.dto';
-import { ListPaymentQueryDto } from '../dto/list-payment.dto';
 
 // Digital methods that must carry a `transactionId` so the seller can
 // reconcile the payment against a bank/UPI/card statement. CASH and
@@ -22,57 +21,7 @@ const METHODS_REQUIRING_TXN_ID: ReadonlySet<PaymentMethod> = new Set([
 export class PaymentService {
   constructor(private readonly prisma: PrismaService) {}
 
-  // Lists payments. There is no `paymentDate` column anymore, so the
-  // `from`/`to` window and ordering are based on `createdAt` (the moment
-  // the payment was recorded). `to` is treated as inclusive of the whole
-  // day by using an exclusive next-day upper bound.
-  async list(sellerId: string, q: ListPaymentQueryDto) {
-    const where: Prisma.PaymentWhereInput = { sellerId };
-    if (q.customerId) where.customerId = q.customerId;
-    if (q.from || q.to) {
-      where.createdAt = {};
-      if (q.from) where.createdAt.gte = dayStartUtc(q.from);
-      if (q.to) where.createdAt.lt = nextDayStartUtc(q.to);
-    }
-    return this.prisma.payment.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      // customerCode included so payment list rows can display the
-      // seller's Excel-style ID inline.
-      include: {
-        customer: {
-          select: { id: true, customerCode: true, name: true, phone: true },
-        },
-      },
-      take: 500,
-    });
-  }
-
-  /**
-   * Records a customer payment.
-   *
-   * Balance convention: a positive `Customer.balance` is money the
-   * customer OWES the seller.
-   *
-   * Under the FIFO Payment Matching Algorithm (Phase 2):
-   *  - ALL customer payments automatically flow to and settle the oldest
-   *    unpaid invoices first in chronological order (`month` ascending).
-   *  - A single lump-sum payment is distributed across multiple unpaid invoices
-   *    by creating corresponding `Payment` records for each invoice's share.
-   *  - Leftover credit (overpayments) after settling all unpaid invoices is
-   *    allocated to the customer's latest invoice (so carrying balance credit is
-   *    reconciled), or kept standalone if no invoices exist at all.
-   *  - Decalring payment always decrements `Customer.balance` by `amount`.
-   *  - Transactionally updates `paidAt` and reconciles `Customer.jarBalance`
-   *    upon full settlement of each invoice.
-   */
   async record(sellerId: string, dto: CreatePaymentDto) {
-    const customer = await this.prisma.customer.findFirst({
-      where: { id: dto.customerId, sellerId },
-      select: { id: true },
-    });
-    if (!customer) throw new NotFoundException('Customer not found');
-
     const method = dto.method ?? PaymentMethod.CASH;
     if (METHODS_REQUIRING_TXN_ID.has(method) && !dto.transactionId?.trim()) {
       throw new BadRequestException(
@@ -82,133 +31,95 @@ export class PaymentService {
 
     const amount = new Prisma.Decimal(dto.amount);
 
+    const customer = await this.prisma.customer.findFirst({
+      where: { id: dto.customerId, sellerId },
+      select: { id: true, balance: true },
+    });
+    if (!customer) throw new NotFoundException('Customer not found');
+
+    const invoice = await this.prisma.invoice.findFirst({
+      where: { id: dto.invoiceId, sellerId, customerId: customer.id },
+    });
+    if (!invoice) throw new NotFoundException('Invoice not found');
+
+    const totalAmount = invoice.totalAmount;
+    const absTotal = totalAmount.abs();
+
+    // Reject zero-amount payments
+    if (amount.eq(0)) {
+      throw new BadRequestException('Payment amount cannot be zero');
+    }
+
+    const existingPayments = await this.prisma.payment.findMany({
+      where: { invoiceId: dto.invoiceId },
+    });
+    const alreadyPaid = existingPayments.reduce(
+      (s, p) => s.plus(p.amount),
+      new Prisma.Decimal(0),
+    );
+
+    // Credit invoice (negative total): we need payments ≥ |total| to fully settle.
+    // Reject if already fully settled (alreadyPaid ≥ abs(total)).
+    if (totalAmount.lt(0) && alreadyPaid.gte(absTotal)) {
+      throw new BadRequestException(
+        `Invoice credit already fully settled${
+          alreadyPaid.gt(absTotal) ? ' (overpaid)' : ''
+        }`,
+      );
+    }
+
+    // Regular invoice (positive total): reject if already fully paid or overpaid.
+    if (totalAmount.gt(0) && alreadyPaid.gte(totalAmount)) {
+      throw new BadRequestException(
+        `Invoice is already fully paid${
+          alreadyPaid.gt(totalAmount) ? ' (overpaid)' : ''
+        }`,
+      );
+    }
+
+    const currentBalance = customer.balance;
+    let newBalance: Prisma.Decimal;
+    if (currentBalance.gte(0)) {
+      newBalance = currentBalance.minus(amount);
+    } else {
+      newBalance = currentBalance.plus(amount);
+    }
+
     return this.prisma.$transaction(async (tx) => {
-      // 1. Fetch all unpaid invoices for this customer, sorted chronologically (month ascending)
-      const unpaidInvoices = await tx.invoice.findMany({
-        where: { sellerId, customerId: customer.id, paidAt: null },
-        orderBy: { month: 'asc' },
-        include: { payments: true },
+      const payment = await tx.payment.create({
+        data: {
+          sellerId,
+          customerId: customer.id,
+          invoiceId: dto.invoiceId,
+          amount,
+          method,
+          transactionId: dto.transactionId?.trim() || null,
+          note: dto.note,
+        },
       });
 
-      let remainingAmount = amount;
-      const createdPayments: any[] = [];
+      const totalPaid = alreadyPaid.plus(amount);
 
-      // 2. Distribute the payment across unpaid invoices using FIFO
-      for (const invoice of unpaidInvoices) {
-        if (remainingAmount.lte(0)) break;
-
-        const paid = invoice.payments.reduce(
-          (s, p) => s.plus(p.amount),
-          new Prisma.Decimal(0),
-        );
-        const outstanding = invoice.totalAmount.minus(paid);
-
-        if (outstanding.lte(0)) continue;
-
-        const allocation = Prisma.Decimal.min(remainingAmount, outstanding);
-
-        const payment = await tx.payment.create({
-          data: {
-            sellerId,
-            customerId: customer.id,
-            invoiceId: invoice.id,
-            amount: allocation,
-            method,
-            transactionId: dto.transactionId?.trim() || null,
-            note: dto.note,
-          },
-        });
-        createdPayments.push(payment);
-
-        remainingAmount = remainingAmount.minus(allocation);
-
-        // 3. Mark the invoice as paid if fully settled
-        if (paid.plus(allocation).gte(invoice.totalAmount)) {
+      if (totalAmount.lt(0)) {
+        if (totalPaid.gte(absTotal)) {
           await tx.invoice.update({
-            where: { id: invoice.id },
+            where: { id: dto.invoiceId },
             data: { paidAt: new Date() },
           });
         }
-      }
-
-      // 4. Allocate any leftover credit to the latest invoice, or create standalone
-      if (remainingAmount.gt(0)) {
-        const latestInvoice = await tx.invoice.findFirst({
-          where: { sellerId, customerId: customer.id },
-          orderBy: { month: 'desc' },
+      } else if (totalPaid.gte(totalAmount)) {
+        await tx.invoice.update({
+          where: { id: dto.invoiceId },
+          data: { paidAt: new Date() },
         });
-
-        if (latestInvoice) {
-          const payment = await tx.payment.create({
-            data: {
-              sellerId,
-              customerId: customer.id,
-              invoiceId: latestInvoice.id,
-              amount: remainingAmount,
-              method,
-              transactionId: dto.transactionId?.trim() || null,
-              note: dto.note,
-            },
-          });
-          createdPayments.push(payment);
-        } else {
-          const payment = await tx.payment.create({
-            data: {
-              sellerId,
-              customerId: customer.id,
-              invoiceId: null,
-              amount: remainingAmount,
-              method,
-              transactionId: dto.transactionId?.trim() || null,
-              note: dto.note,
-            },
-          });
-          createdPayments.push(payment);
-        }
       }
 
-      // Fallback: If no payments were created (should never happen), create a standalone payment
-      if (createdPayments.length === 0) {
-        const payment = await tx.payment.create({
-          data: {
-            sellerId,
-            customerId: customer.id,
-            invoiceId: null,
-            amount,
-            method,
-            transactionId: dto.transactionId?.trim() || null,
-            note: dto.note,
-          },
-        });
-        createdPayments.push(payment);
-      }
-
-      // 5. Decrement the customer's overall balance by the full payment amount
       await tx.customer.update({
         where: { id: customer.id },
-        data: { balance: { decrement: amount } },
+        data: { balance: newBalance },
       });
 
-      return createdPayments[0];
+      return payment;
     });
   }
-}
-
-// Start of the given calendar day in UTC (inclusive lower bound).
-function dayStartUtc(value: string): Date {
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime()))
-    throw new BadRequestException(`Invalid date: ${value}`);
-  return new Date(
-    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
-  );
-}
-
-// Start of the day AFTER the given calendar day in UTC, used as an
-// exclusive upper bound so a `to` filter includes the whole day.
-function nextDayStartUtc(value: string): Date {
-  const d = dayStartUtc(value);
-  return new Date(
-    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1),
-  );
 }
