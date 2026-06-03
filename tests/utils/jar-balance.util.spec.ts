@@ -1,4 +1,4 @@
-import { netJarChange } from './jar-balance.util';
+import { netJarChange } from 'src/utils/jar-balance.util';
 
 // Pure-function spec for the jar-balance formula. Lives next to the util so a
 // future bugfix only needs to touch two files (the util + this spec).

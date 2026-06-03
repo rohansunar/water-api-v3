@@ -4,7 +4,7 @@ import {
   CUSTOMER_CODE_REGEX,
   allocateCustomerCode,
   formatCustomerCode,
-} from './customer-code.util';
+} from 'src/customer/services/customer-code.util';
 
 // ────────────────────────────────────────────────────────────────────────────
 // Phase 7 — unit tests for the shared customerCode allocator (Phase 2).

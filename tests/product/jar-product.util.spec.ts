@@ -3,7 +3,7 @@ import {
   EMPTY_JAR_PRODUCT_NAME,
   ensureEmptyJarProduct,
   isReservedJarName,
-} from './jar-product.util';
+} from 'src/product/jar-product.util';
 
 describe('isReservedJarName', () => {
   it('matches the canonical name case-insensitively with surrounding whitespace', () => {

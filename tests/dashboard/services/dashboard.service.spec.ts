@@ -1,4 +1,4 @@
-import { DashboardService } from './dashboard.service';
+import { DashboardService } from 'src/dashboard/services/dashboard.service';
 
 describe('DashboardService date ranges', () => {
   function makeSut() {

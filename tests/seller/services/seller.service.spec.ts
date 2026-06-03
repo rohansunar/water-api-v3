@@ -4,8 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { SellerService } from './seller.service';
-import type { PrismaService } from '../../prisma/services/prisma.service';
+import { SellerService } from 'src/seller/services/seller.service';
+import type { PrismaService } from 'src/prisma/services/prisma.service';
 
 const noopOtp = () => ({ issue: jest.fn(), verify: jest.fn() });
 const noopJwt = () => ({ signAsync: jest.fn() });

@@ -1,7 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
-import { DeliveryDayAndAreaService } from './delivery-day-and-area.service';
-import { allocateCustomerCode } from '../../customer/services/customer-code.util';
-import type { PrismaService } from '../../prisma/services/prisma.service';
+import { DeliveryDayAndAreaService } from 'src/delivery-day-and-area/services/delivery-day-and-area.service';
+import { allocateCustomerCode } from 'src/customer/services/customer-code.util';
+import type { PrismaService } from 'src/prisma/services/prisma.service';
 import type { Prisma } from '@prisma/client';
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -87,5 +87,60 @@ describe('allocateCustomerCode consumes the post-setNextCustomerSeq counter', ()
     } as unknown as Prisma.TransactionClient;
 
     expect(await allocateCustomerCode(tx, 'a1')).toBe('P0043');
+  });
+});
+
+describe('DeliveryDayAndAreaService.create restores soft-deleted area', () => {
+  const makeSut = (opts?: {
+    existing?: { id: string } | null;
+    created?: { id: string; name: string; codePrefix?: string | null };
+  }) => {
+    const existing = opts?.existing ?? null;
+    const created = opts?.created ?? {
+      id: 'new1',
+      name: 'Area 1',
+      codePrefix: null,
+    };
+
+    const prisma = {
+      deliveryDayAndArea: {
+        findFirst: jest.fn().mockResolvedValue(existing),
+        create: jest.fn().mockResolvedValue(created),
+        update: jest.fn(),
+      },
+    } as unknown as PrismaService;
+
+    return { sut: new DeliveryDayAndAreaService(prisma), prisma };
+  };
+
+  it('restores inactive record when area with same name was soft-deleted', async () => {
+    const { sut, prisma } = makeSut({
+      existing: { id: 'soft1' },
+    });
+
+    await sut.create('s1', { name: 'Area 1', codePrefix: 'P' });
+
+    expect(prisma.deliveryDayAndArea.findFirst).toHaveBeenCalledWith({
+      where: { sellerId: 's1', name: 'Area 1', isActive: false },
+    });
+    expect(prisma.deliveryDayAndArea.update).toHaveBeenCalledWith({
+      where: { id: 'soft1' },
+      data: { isActive: true, codePrefix: 'P' },
+    });
+    expect(prisma.deliveryDayAndArea.create).not.toHaveBeenCalled();
+  });
+
+  it('creates new record when no soft-deleted area exists', async () => {
+    const { sut, prisma } = makeSut({ existing: null });
+
+    await sut.create('s1', { name: 'Area 1', codePrefix: 'P' });
+
+    expect(prisma.deliveryDayAndArea.findFirst).toHaveBeenCalledWith({
+      where: { sellerId: 's1', name: 'Area 1', isActive: false },
+    });
+    expect(prisma.deliveryDayAndArea.create).toHaveBeenCalledWith({
+      data: { sellerId: 's1', name: 'Area 1', codePrefix: 'P' },
+    });
+    expect(prisma.deliveryDayAndArea.update).not.toHaveBeenCalled();
   });
 });

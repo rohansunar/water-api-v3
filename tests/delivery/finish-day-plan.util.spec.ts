@@ -3,7 +3,7 @@ import {
   normalizeOverrides,
   parseOverrides,
   resolveDeliveryPlan,
-} from './finish-day-plan.util';
+} from 'src/delivery/finish-day-plan.util';
 
 describe('finish-day-plan.util', () => {
   describe('resolveDeliveryPlan', () => {

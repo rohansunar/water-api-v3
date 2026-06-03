@@ -1,6 +1,6 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
-import { OtpService } from './otp.service';
-import type { PrismaService } from '../../prisma/services/prisma.service';
+import { OtpService } from 'src/otp/services/otp.service';
+import type { PrismaService } from 'src/prisma/services/prisma.service';
 
 describe('OtpService', () => {
   const createMockPrisma = () => {

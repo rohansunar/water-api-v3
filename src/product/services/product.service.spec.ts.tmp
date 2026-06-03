@@ -1,7 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { ProductService } from './product.service';
-import type { PrismaService } from '../../prisma/services/prisma.service';
-import type { ProductImageStorageService } from './product-image-storage.service';
+import { ProductService } from 'src/product/services/product.service';
+import type { PrismaService } from 'src/prisma/services/prisma.service';
+import type { ProductImageStorageService } from 'src/product/services/product-image-storage.service';
 
 describe('ProductService', () => {
   const makeSut = () => {

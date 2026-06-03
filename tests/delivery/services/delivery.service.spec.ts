@@ -1,10 +1,10 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { DeliveryService } from './delivery.service';
-import type { PrismaService } from '../../prisma/services/prisma.service';
-import type { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
-import type { PlatformFeeLedgerService } from '../../platform-fee/services/platform-fee-ledger.service';
-import type { AuditLogService } from '../../audit-log/services/audit-log.service';
+import { DeliveryService } from 'src/delivery/services/delivery.service';
+import type { PrismaService } from 'src/prisma/services/prisma.service';
+import type { PlatformFeeService } from 'src/platform-fee/services/platform-fee.service';
+import type { PlatformFeeLedgerService } from 'src/platform-fee/services/platform-fee-ledger.service';
+import type { AuditLogService } from 'src/audit-log/services/audit-log.service';
 
 // Spec covers DeliveryService.{record, update, remove}. The Phase 2 block at
 // the bottom (see docs/jar-balance-implementation-phases.plan.md) exercises the

@@ -10,3 +10,7 @@ export function translateUniqueViolation(err: unknown): unknown {
   }
   return err;
 }
+
+export const CUSTOMERS_EXIST_ON_DELETE = new ConflictException(
+  'Cannot delete: customers are assigned to this delivery area. Reassign them to a different area first.',
+);

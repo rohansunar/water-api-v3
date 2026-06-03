@@ -9,9 +9,9 @@ import {
   AuditEntityType,
   Prisma,
 } from '@prisma/client';
-import { CustomerService } from './customer.service';
-import type { AuditLogService } from '../../audit-log/services/audit-log.service';
-import type { PrismaService } from '../../prisma/services/prisma.service';
+import { CustomerService } from 'src/customer/services/customer.service';
+import type { AuditLogService } from 'src/audit-log/services/audit-log.service';
+import type { PrismaService } from 'src/prisma/services/prisma.service';
 
 // Minimal AuditLogService stand-in for tests that don't exercise audit
 // behaviour — keeps the constructor satisfied after Phase 6.

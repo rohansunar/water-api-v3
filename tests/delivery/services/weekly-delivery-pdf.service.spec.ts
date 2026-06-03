@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
-import type { PrismaService } from '../../prisma/services/prisma.service';
-import { WeeklyDeliveryPdfService } from './weekly-delivery-pdf.service';
+import type { PrismaService } from 'src/prisma/services/prisma.service';
+import { WeeklyDeliveryPdfService } from 'src/delivery/services/weekly-delivery-pdf.service';
 
 describe('WeeklyDeliveryPdfService', () => {
   it('generates a PDF buffer', async () => {

@@ -1,0 +1,15 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": ".",
+  "testEnvironment": "node",
+  "testMatch": [
+    "**/tests/db/**/*.spec.ts"
+  ],
+  "transform": {
+    "^.+\\.(t|j)s$": "ts-jest"
+  },
+  "globalSetup": "<rootDir>/tests/setup/global-setup.ts",
+  "globalTeardown": "<rootDir>/tests/setup/global-teardown.ts",
+  "setupFilesAfterEnv": ["<rootDir>/tests/setup/jest.setup.ts"],
+  "testTimeout": 30000
+}

@@ -1,0 +1,22 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": "/home/rohan/Desktop/water-v3/api-v1",
+  "testEnvironment": "node",
+  "testMatch": [
+    "**/tests/**/*.spec.ts"
+  ],
+  "testPathIgnorePatterns": [
+    "tests/db/",
+    ".e2e-spec.ts"
+  ],
+  "transform": {
+    "^.+\\.(t|j)s$": "ts-jest"
+  },
+  "collectCoverageFrom": [
+    "src/**/*.ts"
+  ],
+  "coverageDirectory": "../coverage",
+  "moduleNameMapper": {
+    "^src/(.*)$": "<rootDir>/src/$1"
+  }
+}

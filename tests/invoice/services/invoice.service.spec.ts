@@ -1,9 +1,9 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { InvoiceService } from './invoice.service';
-import { InvoiceStorageService } from './invoice-storage.service';
-import { InvoicePdfService } from './invoice-pdf.service';
-import type { PrismaService } from '../../prisma/services/prisma.service';
+import { InvoiceService } from 'src/invoice/services/invoice.service';
+import { InvoiceStorageService } from 'src/invoice/services/invoice-storage.service';
+import { InvoicePdfService } from 'src/invoice/services/invoice-pdf.service';
+import type { PrismaService } from 'src/prisma/services/prisma.service';
 
 function getDueDate(month: string): Date {
   const m = /^(\d{4})-(\d{2})$/.exec(month);

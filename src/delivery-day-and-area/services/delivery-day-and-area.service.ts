@@ -1,6 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/services/prisma.service';
-import { translateUniqueViolation } from '../delivery-day-and-area.errors';
+import {
+  CUSTOMERS_EXIST_ON_DELETE,
+  translateUniqueViolation,
+} from '../delivery-day-and-area.errors';
 import { CreateDeliveryDayAndAreaDto } from '../dto/create-delivery-day-and-area.dto';
 import { SetCustomerCodeSeqDto } from '../dto/set-customer-code-seq.dto';
 import { UpdateDeliveryDayAndAreaDto } from '../dto/update-delivery-day-and-area.dto';
@@ -10,6 +13,17 @@ export class DeliveryDayAndAreaService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(sellerId: string, dto: CreateDeliveryDayAndAreaDto) {
+    const existing = await this.prisma.deliveryDayAndArea.findFirst({
+      where: { sellerId, name: dto.name, isActive: false },
+    });
+
+    if (existing) {
+      return this.prisma.deliveryDayAndArea.update({
+        where: { id: existing.id },
+        data: { isActive: true, codePrefix: dto.codePrefix },
+      });
+    }
+
     try {
       return await this.prisma.deliveryDayAndArea.create({
         data: {
@@ -46,6 +60,19 @@ export class DeliveryDayAndAreaService {
 
   async softDelete(sellerId: string, id: string) {
     await this.assertOwned(sellerId, id);
+
+    const customerCount = await this.prisma.customer.count({
+      where: {
+        sellerId,
+        deliveryDayAndAreaId: id,
+        isActive: true,
+      },
+    });
+
+    if (customerCount > 0) {
+      throw CUSTOMERS_EXIST_ON_DELETE;
+    }
+
     return this.prisma.deliveryDayAndArea.update({
       where: { id },
       data: { isActive: false },

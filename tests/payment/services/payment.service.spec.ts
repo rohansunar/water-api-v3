@@ -1,7 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { PaymentMethod, Prisma } from '@prisma/client';
-import { PaymentService } from './payment.service';
-import type { PrismaService } from '../../prisma/services/prisma.service';
+import { PaymentService } from 'src/payment/services/payment.service';
+import type { PrismaService } from 'src/prisma/services/prisma.service';
 
 /**
  * Focus of these tests:

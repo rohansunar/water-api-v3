@@ -1,8 +1,8 @@
 import { Prisma } from '@prisma/client';
 import { Logger } from '@nestjs/common';
-import { FinishDayChunkService } from './finish-day-chunk.service';
-import type { PrismaService } from '../../prisma/services/prisma.service';
-import type { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
+import { FinishDayChunkService } from 'src/delivery/services/finish-day-chunk.service';
+import type { PrismaService } from 'src/prisma/services/prisma.service';
+import type { PlatformFeeService } from 'src/platform-fee/services/platform-fee.service';
 
 // Spec covers the Phase 3 contract for the chunk worker — see
 // docs/jar-balance-implementation-phases.plan.md §3:
