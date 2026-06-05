@@ -1,7 +1,7 @@
 // FinishDayProcessor — BullMQ worker that drains the `delivery-finish-day` queue.
 //
 // WHY: Phase 2 of the high-scale plan requires the HTTP layer to return 202
-//      immediately. The actual delivery + ledger + audit writes happen here,
+//      immediately. The actual delivery + audit writes happen here,
 //      out-of-band, chunked in groups of 500.
 //
 // WHAT: For each job:
@@ -117,8 +117,8 @@ export class FinishDayProcessor implements OnModuleInit, OnModuleDestroy {
     let totalFailed = 0;
     let chunkIndex = 0;
 
-    // We use the freshly-read `running` row (with deliveryFeePct snapshot,
-    // riderId, etc.) for every chunk — same snapshot, no mid-batch drift.
+    // We use the freshly-read `running` row for every chunk so rider/override
+    // scope remains stable for the whole batch.
 
     while (true) {
       chunkIndex += 1;

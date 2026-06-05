@@ -1,6 +1,5 @@
 import {
   IsEmail,
-  IsISO8601,
   IsOptional,
   IsString,
   MaxLength,
@@ -63,13 +62,4 @@ export class UpdateSellerProfileDto {
   @IsString()
   @MaxLength(80)
   country?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  planType?: string;
-
-  @IsOptional()
-  @IsISO8601()
-  expiryDate?: string;
 }

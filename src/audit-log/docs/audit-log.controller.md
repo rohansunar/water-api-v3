@@ -45,13 +45,10 @@ Optional filters:
         "quantity": 4,
         "emptyReturned": 4,
         "isSkipped": false,
-        "unitPrice": "32.00",
-        "platformFeePct": "5.00",
-        "platformFeeAmount": "6.40"
+        "unitPrice": "32.00"
       },
       "changes": {
-        "quantity": { "before": 2, "after": 4 },
-        "platformFeeAmount": { "before": "3.20", "after": "6.40" }
+        "quantity": { "before": 2, "after": 4 }
       },
       "createdAt": "2026-05-07T08:21:00.000Z",
       "seller": { "id": "1d5d...", "businessName": "Acme Water", "ownerName": "Anita" }

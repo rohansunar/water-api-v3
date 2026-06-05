@@ -1,0 +1,26 @@
+enum SubscriptionPlanType {
+  TRIAL
+  GROWTH
+  ENTERPRISE
+}
+
+model SubscriptionPlan {
+  id              String               @id @default(uuid())
+  planType        SubscriptionPlanType
+  displayName     String
+  monthlyPrice    Decimal              @db.Decimal(10, 2)
+  yearlyPrice     Decimal              @db.Decimal(10, 2)
+  customerLimit   Int
+  canAccessRiderApp     Boolean        @default(false)
+  canAccessAccounts     Boolean        @default(false)
+  canAccessStock        Boolean        @default(false)
+  isActive        Boolean              @default(true)
+  effectiveFrom   DateTime             @default(now())
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  subscriptions SellerSubscription[]
+
+  @@unique([planType, effectiveFrom])
+  @@index([isActive, effectiveFrom])
+}

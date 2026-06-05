@@ -224,10 +224,9 @@ export class InvoiceService {
       jarProductInitial ?? (await this.ensureJarPrice(sellerId));
     const jarPrice = jarProduct.price;
 
-    
     const jarsDeliveryRate = customer!.pricePerJar;
     const jarsOnHoldRate = jarPrice;
-    
+
     const jarsOnHoldQuantity = customer?.jarBalance ?? 0;
     const jarsOnHoldTotal = jarsOnHoldRate.mul(jarsOnHoldQuantity);
 

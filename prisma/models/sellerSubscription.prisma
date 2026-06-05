@@ -1,0 +1,33 @@
+enum SubscriptionBillingCycle {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  EXPIRED
+  CANCELLED
+}
+
+model SellerSubscription {
+  id                 String             @id @default(uuid())
+  sellerId           String
+  subscriptionPlanId String
+  billingCycle       SubscriptionBillingCycle @default(MONTHLY)
+  status             SubscriptionStatus @default(TRIALING)
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  priceAtRenewal     Decimal            @default(0.00) @db.Decimal(10, 2)
+  autoRenew          Boolean            @default(true)
+  cancelledAt        DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  seller Seller @relation(fields: [sellerId], references: [id])
+  plan   SubscriptionPlan @relation(fields: [subscriptionPlanId], references: [id])
+
+  @@index([sellerId, status])
+  @@index([currentPeriodEnd, status])
+}

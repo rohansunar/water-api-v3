@@ -11,7 +11,15 @@ import {
 } from '@prisma/client';
 import { CustomerService } from './customer.service';
 import type { AuditLogService } from '../../audit-log/services/audit-log.service';
+import type { PlanAccessService } from '../../subscription/services/plan-access.service';
 import type { PrismaService } from '../../prisma/services/prisma.service';
+
+const noopPlanAccess = (): PlanAccessService =>
+  ({
+    assertWithinCustomerLimit: jest.fn().mockResolvedValue(undefined),
+    assertFeatureEnabled: jest.fn().mockResolvedValue(undefined),
+    getPlanSnapshot: jest.fn().mockResolvedValue(null),
+  }) as unknown as PlanAccessService;
 
 // Minimal AuditLogService stand-in for tests that don't exercise audit
 // behaviour — keeps the constructor satisfied after Phase 6.
@@ -33,7 +41,7 @@ describe('CustomerService', () => {
       ),
     } as unknown as PrismaService;
 
-    const sut = new CustomerService(prisma, noopAuditLog());
+    const sut = new CustomerService(prisma, noopAuditLog(), noopPlanAccess());
     return { sut, prisma };
   };
 
@@ -107,7 +115,7 @@ describe('CustomerService.updateGeopointForRider', () => {
       $executeRaw: jest.fn().mockResolvedValue(seed?.updated ?? 1),
     } as unknown as PrismaService;
 
-    const sut = new CustomerService(prisma, noopAuditLog());
+    const sut = new CustomerService(prisma, noopAuditLog(), noopPlanAccess());
     return { sut, prisma };
   };
 
@@ -167,7 +175,7 @@ describe('CustomerService.adjustJarBalance', () => {
     } as unknown as AuditLogService;
 
     return {
-      sut: new CustomerService(prisma, auditLog),
+      sut: new CustomerService(prisma, auditLog, noopPlanAccess()),
       prisma,
       tx,
       auditLog,
@@ -356,7 +364,11 @@ const makeBulkSut = (opts?: {
     }),
   } as unknown as PrismaService;
 
-  return { sut: new CustomerService(prisma, noopAudit()), prisma, bulkTx };
+  return {
+    sut: new CustomerService(prisma, noopAudit(), noopPlanAccess()),
+    prisma,
+    bulkTx,
+  };
 };
 
 const makeAreaResolvingPrisma = (opts?: {
@@ -443,7 +455,11 @@ const makeCodeSut = (opts?: {
     }),
   } as unknown as PrismaService;
 
-  return { sut: new CustomerService(prisma, noopAudit()), prisma, tx };
+  return {
+    sut: new CustomerService(prisma, noopAudit(), noopPlanAccess()),
+    prisma,
+    tx,
+  };
 };
 
 // Factory for a realistic P2002 instance so the translator's
@@ -584,7 +600,10 @@ describe('CustomerService.list — customerCode', () => {
         Promise.all(promises),
       ),
     } as unknown as PrismaService;
-    return { sut: new CustomerService(prisma, noopAudit()), prisma };
+    return {
+      sut: new CustomerService(prisma, noopAudit(), noopPlanAccess()),
+      prisma,
+    };
   };
 
   it('selects customerCode and adds it to the search OR clause', async () => {
@@ -653,7 +672,7 @@ describe('CustomerService.bulkUploadCsv — customerCode', () => {
       area: { id: 'area-uuid', codePrefix: 'P' },
       nextSeq: 2,
     });
-    const sut = new CustomerService(prisma, noopAudit());
+    const sut = new CustomerService(prisma, noopAudit(), noopPlanAccess());
 
     await sut.bulkUploadCsv(
       's1',
@@ -687,7 +706,7 @@ describe('CustomerService.bulkUploadCsv — customerCode', () => {
         return Promise.all(input as Promise<unknown>[]);
       },
     );
-    const sut = new CustomerService(prisma, noopAudit());
+    const sut = new CustomerService(prisma, noopAudit(), noopPlanAccess());
 
     const result = await sut.bulkUploadCsv(
       's1',

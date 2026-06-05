@@ -14,8 +14,6 @@ import {
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { AuditLogService } from '../../audit-log/services/audit-log.service';
 import { AuditActor, AuditEvent } from '../../audit-log/audit-log.types';
-import { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
-import { PlatformFeeLedgerService } from '../../platform-fee/services/platform-fee-ledger.service';
 import {
   DayRange,
   dayRange,
@@ -53,8 +51,6 @@ interface DateFilterInput {
 export class DeliveryService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly platformFee: PlatformFeeService,
-    private readonly ledger: PlatformFeeLedgerService,
     private readonly auditLog: AuditLogService,
   ) {}
 
@@ -88,11 +84,6 @@ export class DeliveryService {
     const isSkipped = dto.isSkipped ?? false;
     const quantity = isSkipped ? 0 : (dto.quantity ?? customer.defaultQuantity);
     const emptyReturned = dto.emptyReturned ?? quantity;
-    const { deliveryFeePct } = await this.platformFee.getActive();
-    const platformFeeAmount = this.platformFee.feeFor(
-      unitPrice.mul(quantity),
-      deliveryFeePct,
-    );
 
     return this.prisma.$transaction(async (tx) => {
       let created: Delivery;
@@ -107,8 +98,6 @@ export class DeliveryService {
             emptyReturned,
             isSkipped,
             unitPrice,
-            platformFeePct: deliveryFeePct,
-            platformFeeAmount,
           },
         });
       } catch (err) {
@@ -119,13 +108,6 @@ export class DeliveryService {
         }
         throw err;
       }
-
-      await this.ledger.recordDeliveryCharge(
-        tx,
-        sellerId,
-        created.id,
-        created.platformFeeAmount,
-      );
 
       // Keep Customer.jarBalance in lockstep with the delivery. Atomic
       // `increment` avoids the read-modify-write race that would happen if
@@ -162,7 +144,6 @@ export class DeliveryService {
     if (dto.riderId) await this.assertRiderInSeller(sellerId, dto.riderId);
     const { dayStart } = todayRange();
     const today = dayStart.toISOString().slice(0, 10);
-    const { deliveryFeePct } = await this.platformFee.getActive();
 
     return this.prisma.$transaction(async (tx) => {
       const pending = await tx.customer.findMany({
@@ -180,22 +161,9 @@ export class DeliveryService {
         const created: Delivery[] = [];
         for (const c of pending) {
           const row = await tx.delivery.create({
-            data: this.buildDefaultRow(
-              sellerId,
-              c,
-              deliveryFeePct,
-              dayStart,
-              dto.riderId,
-            ),
+            data: this.buildDefaultRow(sellerId, c, dayStart, dto.riderId),
           });
           created.push(row);
-
-          await this.ledger.recordDeliveryCharge(
-            tx,
-            sellerId,
-            row.id,
-            row.platformFeeAmount,
-          );
         }
         await this.auditLog.recordMany(
           created.map<AuditEvent>((row) => ({
@@ -241,17 +209,13 @@ export class DeliveryService {
 
     const data: Prisma.DeliveryUpdateInput = {};
     const isSkipped = dto.isSkipped ?? existing.isSkipped;
-    let nextQuantity = existing.quantity;
-    let nextUnitPrice = existing.unitPrice;
 
     if (dto.isSkipped !== undefined) data.isSkipped = dto.isSkipped;
 
     if (isSkipped) {
       data.quantity = 0;
-      nextQuantity = 0;
     } else if (dto.quantity !== undefined) {
       data.quantity = dto.quantity;
-      nextQuantity = dto.quantity;
     }
 
     if (dto.emptyReturned !== undefined) {
@@ -259,19 +223,7 @@ export class DeliveryService {
     }
 
     if (dto.unitPrice !== undefined) {
-      nextUnitPrice = new Prisma.Decimal(dto.unitPrice);
-      data.unitPrice = nextUnitPrice;
-    }
-
-    const recomputeFee =
-      dto.quantity !== undefined ||
-      dto.unitPrice !== undefined ||
-      dto.isSkipped !== undefined;
-    if (recomputeFee) {
-      data.platformFeeAmount = this.platformFee.feeFor(
-        nextUnitPrice.mul(nextQuantity),
-        existing.platformFeePct,
-      );
+      data.unitPrice = new Prisma.Decimal(dto.unitPrice);
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -279,13 +231,6 @@ export class DeliveryService {
         where: { id },
         data,
       });
-
-      if (recomputeFee) {
-        const delta = updated.platformFeeAmount.minus(
-          existing.platformFeeAmount,
-        );
-        await this.ledger.adjustDelivery(tx, sellerId, id, delta);
-      }
 
       // Re-sync Customer.jarBalance: revert the old row's contribution and
       // apply the new one in a single atomic step (net delta). Idempotent if
@@ -330,12 +275,6 @@ export class DeliveryService {
 
     await this.prisma.$transaction(async (tx) => {
       await tx.delivery.delete({ where: { id } });
-      await this.ledger.reverseDelivery(
-        tx,
-        sellerId,
-        id,
-        existing.platformFeeAmount,
-      );
 
       // Reverse the delivery's contribution to Customer.jarBalance. Mirror of
       // the increment in `record`: subtracting via `increment: -delta` keeps
@@ -420,14 +359,9 @@ export class DeliveryService {
   private buildDefaultRow(
     sellerId: string,
     customer: Customer,
-    deliveryFeePct: Prisma.Decimal,
     deliveryDate: Date,
     riderId?: string,
   ): Prisma.DeliveryUncheckedCreateInput {
-    const platformFeeAmount = this.platformFee.feeFor(
-      customer.pricePerJar.mul(customer.defaultQuantity),
-      deliveryFeePct,
-    );
     return {
       sellerId,
       customerId: customer.id,
@@ -437,8 +371,6 @@ export class DeliveryService {
       emptyReturned: customer.defaultQuantity,
       isSkipped: false,
       unitPrice: customer.pricePerJar,
-      platformFeePct: deliveryFeePct,
-      platformFeeAmount,
     };
   }
 

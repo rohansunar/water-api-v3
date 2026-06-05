@@ -8,6 +8,7 @@ import { parse } from 'csv-parse/sync';
 import { AuditLogService } from '../../audit-log/services/audit-log.service';
 import type { AuditActor } from '../../audit-log/audit-log.types';
 import { PrismaService } from '../../prisma/services/prisma.service';
+import { PlanAccessService } from '../../subscription/services/plan-access.service';
 import { resolvePagination } from '../../utils/pagination.util';
 import {
   customerCodeConflictReason,
@@ -44,9 +45,6 @@ export interface RowError {
   reason: string;
 }
 
-/**
- * Internal representation of a parsed CSV row before area resolution.
- */
 type ParsedRow = {
   rowNum: number;
   data: Omit<
@@ -63,6 +61,7 @@ export class CustomerService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
+    private readonly planAccess: PlanAccessService,
   ) {}
 
   private async resolveAreaIdByName(
@@ -94,6 +93,8 @@ export class CustomerService {
   }
 
   async create(sellerId: string, dto: CreateCustomerDto) {
+    await this.planAccess.assertWithinCustomerLimit(sellerId, 1);
+
     const manualCode = dto.customerCode?.trim() || null;
 
     try {
@@ -206,25 +207,6 @@ export class CustomerService {
     });
   }
 
-  /**
-   * Manual `Customer.jarBalance` correction (Phase 6 of
-   * docs/jar-balance-implementation-phases.plan.md).
-   *
-   * Normal balance moves go through delivery writes (Phase 2/3) and full
-   * invoice settlement (Phase 5). This method is the escape hatch for
-   * out-of-band corrections — pre-rollout backfills, fixing balances that
-   * were corrupted before billing, etc.
-   *
-   * Contract:
-   *  - Ownership check via `assertOwned` returns 404 for non-owning sellers
-   *    (silent rejection, per plan §6.3).
-   *  - The increment and the audit log row commit in the SAME transaction
-   *    so we can never end up with a moved balance and no audit trail.
-   *  - Snapshot stores `{ before, delta, after, reason }` — enough for a
-   *    reviewer to reconstruct what happened without joining any other table.
-   *  - Resulting balance is allowed to be negative ("we owe customer credit",
-   *    per the source plan); we do not clamp.
-   */
   async adjustJarBalance(
     sellerId: string,
     customerId: string,
@@ -302,6 +284,11 @@ export class CustomerService {
         areaName: raw.area?.trim() || null,
       });
     });
+
+    await this.planAccess.assertWithinCustomerLimit(
+      sellerId,
+      parsedRows.length,
+    );
 
     let created = 0;
     for (const { rowNum, data, lat, lng, areaName } of parsedRows) {

@@ -2,7 +2,6 @@ import { Prisma } from '@prisma/client';
 import { Logger } from '@nestjs/common';
 import { FinishDayChunkService } from './finish-day-chunk.service';
 import type { PrismaService } from '../../prisma/services/prisma.service';
-import type { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
 
 // Spec covers the Phase 3 contract for the chunk worker — see
 // docs/jar-balance-implementation-phases.plan.md §3:
@@ -56,7 +55,6 @@ describe('FinishDayChunkService.processChunk', () => {
     deliveryDate: fixedDate,
     type: 'FINISH_DAY' as const,
     status: 'RUNNING' as const,
-    deliveryFeePct: new Prisma.Decimal('0.00'),
     deliveryDayAndAreaId: 'area-1',
     riderId: null,
     actorRole: 'SELLER' as const,
@@ -80,8 +78,6 @@ describe('FinishDayChunkService.processChunk', () => {
     const createManyCount = opts?.createManyCount ?? pending.length; // default = clean run
 
     const customerUpdate = jest.fn().mockResolvedValue({});
-    const ledgerCreateMany = jest.fn().mockResolvedValue({ count: 0 });
-    const walletUpsert = jest.fn().mockResolvedValue({});
     const auditCreateMany = jest.fn().mockResolvedValue({ count: 0 });
     const deliveryCreateMany = jest
       .fn()
@@ -95,20 +91,13 @@ describe('FinishDayChunkService.processChunk', () => {
       $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
         fn({
           delivery: { createMany: deliveryCreateMany },
-          platformFeeLedgerEntry: { createMany: ledgerCreateMany },
-          sellerWallet: { upsert: walletUpsert },
           customer: { update: customerUpdate },
           auditLog: { createMany: auditCreateMany },
         }),
       ),
     } as unknown as PrismaService;
 
-    const platformFee = {
-      // 0% fee keeps the wallet path quiet — the tests focus on jarBalance.
-      feeFor: jest.fn().mockReturnValue(new Prisma.Decimal('0.00')),
-    } as unknown as PlatformFeeService;
-
-    const sut = new FinishDayChunkService(prisma, platformFee);
+    const sut = new FinishDayChunkService(prisma);
     return {
       sut,
       prisma,

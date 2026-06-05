@@ -9,6 +9,10 @@ import type { PrismaService } from '../../prisma/services/prisma.service';
 
 const noopOtp = () => ({ issue: jest.fn(), verify: jest.fn() });
 const noopJwt = () => ({ signAsync: jest.fn() });
+const noopSubscription = () => ({
+  ensureTrialSubscription: jest.fn().mockResolvedValue(undefined),
+  getCurrentSubscription: jest.fn().mockResolvedValue(null),
+});
 
 const makeSut = (seed: { seller?: unknown; updateError?: unknown } = {}) => {
   const prisma = {
@@ -20,7 +24,12 @@ const makeSut = (seed: { seller?: unknown; updateError?: unknown } = {}) => {
     },
   } as unknown as PrismaService;
 
-  const sut = new SellerService(prisma, noopOtp() as any, noopJwt() as any);
+  const sut = new SellerService(
+    prisma,
+    noopOtp() as any,
+    noopJwt() as any,
+    noopSubscription() as any,
+  );
   return { sut, prisma };
 };
 

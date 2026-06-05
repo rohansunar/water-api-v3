@@ -10,8 +10,6 @@ export interface DeliverySnapshot {
   emptyReturned: number;
   isSkipped: boolean;
   unitPrice: string;
-  platformFeePct: string;
-  platformFeeAmount: string;
 }
 
 export interface SaleSnapshot {
@@ -25,8 +23,6 @@ export interface SaleSnapshot {
   unitPrice: string;
   totalAmount: string;
   paymentType: string;
-  platformFeePct: string;
-  platformFeeAmount: string;
 }
 
 export function deliverySnapshot(d: Delivery): DeliverySnapshot {
@@ -40,8 +36,6 @@ export function deliverySnapshot(d: Delivery): DeliverySnapshot {
     emptyReturned: d.emptyReturned,
     isSkipped: d.isSkipped,
     unitPrice: d.unitPrice.toFixed(2),
-    platformFeePct: d.platformFeePct.toFixed(2),
-    platformFeeAmount: d.platformFeeAmount.toFixed(2),
   };
 }
 
@@ -57,8 +51,6 @@ export function saleSnapshot(s: Sale): SaleSnapshot {
     unitPrice: s.unitPrice.toFixed(2),
     totalAmount: s.totalAmount.toFixed(2),
     paymentType: s.paymentType,
-    platformFeePct: s.platformFeePct.toFixed(2),
-    platformFeeAmount: s.platformFeeAmount.toFixed(2),
   };
 }
 

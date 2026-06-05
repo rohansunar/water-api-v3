@@ -7,7 +7,7 @@ export const FINISH_DAY_QUEUE = 'delivery-finish-day';
 
 // Chunk size for per-transaction work inside the worker.
 // 500 rows keeps a single PG transaction well under the 5s Prisma interactive
-// budget on Supabase, even with the per-chunk audit + ledger inserts.
+// budget on Supabase, even with per-chunk audit inserts.
 export const FINISH_DAY_CHUNK_SIZE = 500;
 
 // Worker concurrency — see plan's "REQUIRED INFRASTRUCTURE RULES > Worker Concurrency".

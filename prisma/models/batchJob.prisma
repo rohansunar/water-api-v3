@@ -25,9 +25,6 @@ model BatchJob {
   type               BatchJobType   @default(FINISH_DAY)
   status             BatchJobStatus @default(QUEUED)
 
-  // Snapshot of fee% at job start — prevents mid-batch pricing drift if admin edits fees.
-  deliveryFeePct     Decimal        @default(0.00) @db.Decimal(5, 2)
-
   // Scope filters carried into the worker so it can re-query without an in-memory customer list.
   deliveryDayAndAreaId String?
   riderId              String?
@@ -60,7 +57,6 @@ model BatchJob {
 
   seller     Seller                   @relation(fields: [sellerId], references: [id])
   deliveries Delivery[]
-  ledger     PlatformFeeLedgerEntry[]
 
   @@index([sellerId, deliveryDate])
   @@index([status])

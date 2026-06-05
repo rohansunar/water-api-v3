@@ -14,9 +14,6 @@ model Seller {
   pincode       String?
   country       String?
 
-  planType      String       @default("TRIAL")
-  expiryDate    DateTime?
-
   isActive      Boolean      @default(true)
   lastLogin     DateTime?
   createdAt     DateTime     @default(now())
@@ -36,4 +33,5 @@ model Seller {
   auditLogs            AuditLog[]
   wallet               SellerWallet?
   batchJobs            BatchJob[]
+  subscriptions        SellerSubscription[]
 }

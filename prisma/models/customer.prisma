@@ -1,6 +1,7 @@
 model Customer {
   id              String      @id @default(uuid())
   sellerId        String
+  riderId         String?
   customerCode    String?
   name            String
   nameLocal       String?
@@ -17,6 +18,7 @@ model Customer {
   createdAt       DateTime    @default(now())
 
   seller             Seller              @relation(fields: [sellerId], references: [id])
+  rider              Rider?              @relation(fields: [riderId], references: [id])
   deliveryDayAndArea DeliveryDayAndArea? @relation(fields: [deliveryDayAndAreaId], references: [id])
   deliveries         Delivery[]
   sales              Sale[]
@@ -27,6 +29,7 @@ model Customer {
   // legacy rows with NULL customerCode coexist. Violations are translated to
   // a 409 by translateCustomerCodeConflict.
   @@unique([sellerId, customerCode])
+  @@index([riderId])
   @@index([sellerId, deliveryDayAndAreaId, routeOrder])
   @@index([sellerId, isActive])
   @@index([sellerId, phone])

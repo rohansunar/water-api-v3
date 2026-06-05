@@ -14,7 +14,6 @@ function phoneFrom(base: bigint, offset: bigint): string {
 
 function mulberry32(seed: number): () => number {
   return () => {
-    // https://stackoverflow.com/a/47593316
     let t = (seed += 0x6d2b79f5);
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
@@ -214,13 +213,12 @@ async function main() {
 
       for (let i = 0; i < customersPerArea; i++) {
         const customerNumber = i + 1;
-        // Keep phones deterministic & unique per seller+area+index
         const phoneOffset = BigInt(sellerIndex * 1_000_000 + areaIndex * 10_000 + customerNumber);
         const phone = phoneFrom(phoneBase, phoneOffset);
         customerPhones.push(phone);
 
         const defaultQuantity = 1;
-        const jarBalance = Math.floor(rnd() * 3); // 0..2
+        const jarBalance = Math.floor(rnd() * 3);
         const balance = new Prisma.Decimal('0.00');
         const pricePerJar = new Prisma.Decimal('30.00');
 
@@ -238,9 +236,6 @@ async function main() {
         });
       }
 
-      // Avoid duplicates without requiring a DB unique constraint:
-      // 1) query existing phones for this seller+area batch
-      // 2) insert only missing records
       const existing = await prisma.customer.findMany({
         where: { sellerId: seller.id, phone: { in: customerPhones } },
         select: { phone: true },
@@ -268,6 +263,7 @@ async function main() {
     }
   }
 
+  // Seed default platform fee (keep for backward compatibility during migration)
   const currentPlatformFee = await prisma.platformFee.findFirst({
     where: { isActive: true },
     orderBy: { effectiveFrom: 'desc' },

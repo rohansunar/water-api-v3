@@ -13,6 +13,7 @@ import { PrismaService } from '../../prisma/services/prisma.service';
 import { JwtPayload } from '../../auth/auth.types';
 import { ensureEmptyJarProduct } from '../../product/jar-product.util';
 import { UpdateSellerProfileDto } from '../dto/update-profile.dto';
+import { SubscriptionService } from '../../subscription/services/subscription.service';
 
 function hasEmailConstraint(
   err: Prisma.PrismaClientKnownRequestError,
@@ -41,13 +42,13 @@ function hasEmailConstraint(
 
 @Injectable()
 export class SellerService {
-  // Token expiration time in seconds (10 hours)
   private readonly VENDOR_JWT_EXPIRES_IN = 36000;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly otp: OtpService,
     private readonly jwt: JwtService,
+    private readonly subscriptionService: SubscriptionService,
   ) {}
 
   async requestOtp(phone: string) {
@@ -69,9 +70,8 @@ export class SellerService {
 
     if (!seller.isActive) throw new UnauthorizedException('Seller is inactive');
 
-    // Every seller has exactly one system-managed "Empty Jar" product used to
-    // bill delivery non-returned jars. Idempotent — creates it only if missing.
     await ensureEmptyJarProduct(this.prisma, seller.id);
+    await this.subscriptionService.ensureTrialSubscription(seller.id);
 
     const payload: JwtPayload = { sub: seller.id, role: UserRole.SELLER };
     const token = await this.jwt.signAsync(payload);
@@ -100,14 +100,10 @@ export class SellerService {
     ) {
       throw new BadRequestException('Email cannot be empty');
     }
-    const data = {
-      ...dto,
-      expiryDate: dto.expiryDate ? new Date(dto.expiryDate) : undefined,
-    };
     try {
       const seller = await this.prisma.seller.update({
         where: { id: sellerId },
-        data,
+        data: dto,
       });
       return this.toProfile(seller);
     } catch (err) {
@@ -137,8 +133,6 @@ export class SellerService {
     state: string | null;
     pincode: string | null;
     country: string | null;
-    planType: string;
-    expiryDate: Date | null;
     isActive: boolean;
     lastLogin: Date | null;
   }) {
@@ -155,8 +149,6 @@ export class SellerService {
       state: seller.state,
       pincode: seller.pincode,
       country: seller.country,
-      planType: seller.planType,
-      expiryDate: seller.expiryDate,
       isActive: seller.isActive,
       lastLogin: seller.lastLogin,
     };

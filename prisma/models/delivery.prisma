@@ -9,8 +9,6 @@ model Delivery {
   emptyReturned     Int      @default(0)
   isSkipped         Boolean  @default(false)
   unitPrice         Decimal  @db.Decimal(10, 2)
-  platformFeePct    Decimal  @default(0.00) @db.Decimal(5, 2)
-  platformFeeAmount Decimal  @default(0.00) @db.Decimal(10, 2)
   createdAt         DateTime @default(now())
 
   seller   Seller    @relation(fields: [sellerId], references: [id])

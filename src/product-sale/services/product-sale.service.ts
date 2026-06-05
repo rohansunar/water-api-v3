@@ -12,8 +12,6 @@ import {
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { AuditLogService } from '../../audit-log/services/audit-log.service';
 import { AuditActor } from '../../audit-log/audit-log.types';
-import { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
-import { PlatformFeeLedgerService } from '../../platform-fee/services/platform-fee-ledger.service';
 import { DayRange, dayRange } from '../../utils/date-range.util';
 import { Period, periodRange } from '../../utils/period-range.util';
 import { diffSnapshot, saleSnapshot } from '../../utils/audit-snapshot.util';
@@ -34,8 +32,6 @@ interface DateFilterInput {
 export class ProductSaleService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly platformFee: PlatformFeeService,
-    private readonly ledger: PlatformFeeLedgerService,
     private readonly auditLog: AuditLogService,
   ) {}
 
@@ -56,8 +52,6 @@ export class ProductSaleService {
 
     const unitPrice = new Prisma.Decimal(dto.unitPrice ?? product.price);
     const totalAmount = unitPrice.mul(dto.quantity);
-    const { saleFeePct } = await this.platformFee.getActive();
-    const platformFeeAmount = this.platformFee.feeFor(totalAmount, saleFeePct);
 
     return this.prisma.$transaction(async (tx) => {
       const created = await tx.sale.create({
@@ -70,17 +64,8 @@ export class ProductSaleService {
           paymentType: dto.paymentType,
           unitPrice,
           totalAmount,
-          platformFeePct: saleFeePct,
-          platformFeeAmount,
         },
       });
-
-      await this.ledger.recordSaleCharge(
-        tx,
-        sellerId,
-        created.id,
-        created.platformFeeAmount,
-      );
 
       await this.auditLog.record(
         {
@@ -120,25 +105,12 @@ export class ProductSaleService {
     if (dto.unitPrice !== undefined) data.unitPrice = unitPrice;
     if (dto.paymentType !== undefined) data.paymentType = dto.paymentType;
 
-    let nextTotalAmount = existing.totalAmount;
     if (dto.quantity !== undefined || dto.unitPrice !== undefined) {
-      nextTotalAmount = unitPrice.mul(quantity);
-      data.totalAmount = nextTotalAmount;
-      data.platformFeeAmount = this.platformFee.feeFor(
-        nextTotalAmount,
-        existing.platformFeePct,
-      );
+      data.totalAmount = unitPrice.mul(quantity);
     }
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.sale.update({ where: { id }, data });
-
-      if (dto.quantity !== undefined || dto.unitPrice !== undefined) {
-        const delta = updated.platformFeeAmount.minus(
-          existing.platformFeeAmount,
-        );
-        await this.ledger.adjustSale(tx, sellerId, id, delta);
-      }
 
       const before = saleSnapshot(existing);
       const after = saleSnapshot(updated);
@@ -167,12 +139,6 @@ export class ProductSaleService {
 
     await this.prisma.$transaction(async (tx) => {
       await tx.sale.delete({ where: { id } });
-      await this.ledger.reverseSale(
-        tx,
-        sellerId,
-        id,
-        existing.platformFeeAmount,
-      );
       await this.auditLog.record(
         {
           sellerId,
@@ -222,7 +188,6 @@ export class ProductSaleService {
         quantity: true,
         totalAmount: true,
         paymentType: true,
-        platformFeeAmount: true,
       },
     });
 
@@ -233,11 +198,6 @@ export class ProductSaleService {
     const billSales = sales
       .filter((s) => s.paymentType === PaymentType.BILL)
       .reduce((s, p) => s.plus(p.totalAmount), new Prisma.Decimal(0));
-    const platformFees = sales.reduce(
-      (s, p) => s.plus(p.platformFeeAmount),
-      new Prisma.Decimal(0),
-    );
-
     return {
       range: this.describeRange(q, range),
       totalRecords: sales.length,
@@ -245,7 +205,6 @@ export class ProductSaleService {
       cashSales: cashSales.toFixed(2),
       billSales: billSales.toFixed(2),
       totalAmount: cashSales.plus(billSales).toFixed(2),
-      platformFees: platformFees.toFixed(2),
     };
   }
 

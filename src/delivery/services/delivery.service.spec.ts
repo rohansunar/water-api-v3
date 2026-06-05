@@ -2,8 +2,6 @@ import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DeliveryService } from './delivery.service';
 import type { PrismaService } from '../../prisma/services/prisma.service';
-import type { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
-import type { PlatformFeeLedgerService } from '../../platform-fee/services/platform-fee-ledger.service';
 import type { AuditLogService } from '../../audit-log/services/audit-log.service';
 
 // Spec covers DeliveryService.{record, update, remove}. The Phase 2 block at
@@ -55,8 +53,6 @@ describe('DeliveryService', () => {
                 data.unitPrice instanceof Prisma.Decimal
                   ? data.unitPrice
                   : new Prisma.Decimal(data.unitPrice),
-              platformFeePct: data.platformFeePct,
-              platformFeeAmount: data.platformFeeAmount,
               createdAt: fixedNow,
             })),
         update: deliveryUpdate,
@@ -76,25 +72,12 @@ describe('DeliveryService', () => {
       ),
     } as unknown as PrismaService;
 
-    const platformFee = {
-      getActive: jest
-        .fn()
-        .mockResolvedValue({ deliveryFeePct: new Prisma.Decimal('0.00') }),
-      feeFor: jest.fn().mockReturnValue(new Prisma.Decimal('0.00')),
-    } as unknown as PlatformFeeService;
-
-    const ledger = {
-      recordDeliveryCharge: jest.fn(),
-      adjustDelivery: jest.fn(),
-      reverseDelivery: jest.fn(),
-    } as unknown as PlatformFeeLedgerService;
-
     const auditLog = {
       record: jest.fn(),
       recordMany: jest.fn(),
     } as unknown as AuditLogService;
 
-    const sut = new DeliveryService(prisma, platformFee, ledger, auditLog);
+    const sut = new DeliveryService(prisma, auditLog);
     return { sut, prisma, customerUpdate };
   };
 
@@ -238,8 +221,6 @@ describe('DeliveryService', () => {
         emptyReturned: 0,
         isSkipped: false,
         unitPrice: new Prisma.Decimal('30.00'),
-        platformFeePct: new Prisma.Decimal('0.00'),
-        platformFeeAmount: new Prisma.Decimal('0.00'),
         deliveryDate: new Date('2026-05-13T00:00:00.000Z'),
         riderId: null,
         batchJobId: null,
@@ -268,8 +249,6 @@ describe('DeliveryService', () => {
         emptyReturned: 0,
         isSkipped: false,
         unitPrice: new Prisma.Decimal('30.00'),
-        platformFeePct: new Prisma.Decimal('0.00'),
-        platformFeeAmount: new Prisma.Decimal('0.00'),
         deliveryDate: new Date('2026-05-13T00:00:00.000Z'),
         riderId: null,
         batchJobId: null,
@@ -302,8 +281,6 @@ describe('DeliveryService', () => {
         emptyReturned: 0,
         isSkipped: false,
         unitPrice: new Prisma.Decimal('30.00'),
-        platformFeePct: new Prisma.Decimal('0.00'),
-        platformFeeAmount: new Prisma.Decimal('0.00'),
         deliveryDate: new Date('2026-05-13T00:00:00.000Z'),
         riderId: null,
         batchJobId: null,
@@ -334,8 +311,6 @@ describe('DeliveryService', () => {
         emptyReturned: 0,
         isSkipped: false,
         unitPrice: new Prisma.Decimal('30.00'),
-        platformFeePct: new Prisma.Decimal('0.00'),
-        platformFeeAmount: new Prisma.Decimal('0.00'),
         deliveryDate: new Date('2026-05-13T00:00:00.000Z'),
         riderId: null,
         batchJobId: null,
@@ -361,8 +336,6 @@ describe('DeliveryService', () => {
         emptyReturned: 0,
         isSkipped: false,
         unitPrice: new Prisma.Decimal('30.00'),
-        platformFeePct: new Prisma.Decimal('0.00'),
-        platformFeeAmount: new Prisma.Decimal('0.00'),
         deliveryDate: new Date('2026-05-13T00:00:00.000Z'),
         riderId: null,
         batchJobId: null,
@@ -387,8 +360,6 @@ describe('DeliveryService', () => {
         emptyReturned: 0,
         isSkipped: true,
         unitPrice: new Prisma.Decimal('30.00'),
-        platformFeePct: new Prisma.Decimal('0.00'),
-        platformFeeAmount: new Prisma.Decimal('0.00'),
         deliveryDate: new Date('2026-05-13T00:00:00.000Z'),
         riderId: null,
         batchJobId: null,
@@ -424,8 +395,6 @@ describe('DeliveryService', () => {
           emptyReturned: 0,
           isSkipped: false,
           unitPrice: new Prisma.Decimal('30.00'),
-          platformFeePct: new Prisma.Decimal('0.00'),
-          platformFeeAmount: new Prisma.Decimal('0.00'),
           deliveryDate: new Date('2026-05-13T00:00:00.000Z'),
           riderId: null,
           batchJobId: null,

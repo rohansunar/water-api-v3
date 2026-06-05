@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { AuditLogModule } from '../audit-log/audit-log.module';
-import { PlatformFeeModule } from '../platform-fee/platform-fee.module';
 import { AdminDeliveryController } from './controllers/admin-delivery.controller';
 import { DeliveryController } from './controllers/delivery.controller';
 import { DeliveryPdfController } from './controllers/delivery-pdf.controller';
@@ -17,7 +16,7 @@ import { WeeklyDeliveryPdfService } from './services/weekly-delivery-pdf.service
 // + FinishDayChunkService (per-chunk TX). The QueueModule is @Global so it
 // does not need to be imported here.
 @Module({
-  imports: [AuditLogModule, PlatformFeeModule],
+  imports: [AuditLogModule],
   controllers: [
     DeliveryController,
     AdminDeliveryController,

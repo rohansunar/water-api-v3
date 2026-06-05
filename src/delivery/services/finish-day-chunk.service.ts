@@ -8,15 +8,13 @@
 //        1. Selects up to N pending customers via Prisma `none:` (compiles to NOT EXISTS).
 //        2. Builds delivery rows in memory (no per-row DB writes).
 //        3. Single `delivery.createMany({ skipDuplicates: true })` insert.
-//        4. Single `platformFeeLedgerEntry.createMany({ skipDuplicates: true })` insert.
-//        5. ONE aggregated wallet upsert (sum of chunk fees).
-//        6. ONE `auditLog.createMany` call.
+//        4. Applies jar-balance deltas for newly inserted rows.
+//        5. ONE `auditLog.createMany` call.
 //      All five DB writes share a single PG transaction with a short timeout.
 //
-// HOW: The unique constraints (`Delivery@@unique customerId+deliveryDate` and
-//      `PlatformFeeLedgerEntry.dedupeKey @unique`) make this re-runnable.
-//      A worker that crashes mid-chunk and restarts will hit those constraints,
-//      `skipDuplicates: true` swallows them, and progress catches up.
+// HOW: The `Delivery@@unique customerId+deliveryDate` constraint makes this
+//      re-runnable. A worker that crashes mid-chunk and restarts will hit that
+//      constraint, `skipDuplicates: true` swallows it, and progress catches up.
 
 import { randomUUID } from 'crypto';
 import { Injectable, Logger } from '@nestjs/common';
@@ -28,7 +26,6 @@ import {
   Delivery,
   Prisma,
 } from '@prisma/client';
-import { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { deliverySnapshot } from '../../utils/audit-snapshot.util';
 // Phase 3 of docs/jar-balance-implementation-phases.plan.md — the batch worker
@@ -50,10 +47,7 @@ export interface ProcessChunkResult {
 export class FinishDayChunkService {
   private readonly logger = new Logger(FinishDayChunkService.name);
 
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly platformFee: PlatformFeeService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   // Process ONE chunk of pending customers for this BatchJob.
   // Returns `done: true` when no pending customers remain so the worker stops.
@@ -83,13 +77,7 @@ export class FinishDayChunkService {
     //    row) so applying them stays O(n), not O(n²).
     const overrideMap = parseOverrides(job.overrides);
     const rows = pending.map((c) =>
-      this.buildDeliveryRow(job, c, job.deliveryFeePct, overrideMap.get(c.id)),
-    );
-
-    // Sum chunk fees once so the wallet only takes ONE row lock per chunk.
-    const chunkFeeTotal = rows.reduce<Prisma.Decimal>(
-      (sum, r) => sum.plus(r.platformFeeAmount),
-      new Prisma.Decimal(0),
+      this.buildDeliveryRow(job, c, overrideMap.get(c.id)),
     );
 
     // Group jar-balance deltas per customer (pure JS, kept outside the TX).
@@ -125,35 +113,6 @@ export class FinishDayChunkService {
           data: rows,
           skipDuplicates: true,
         });
-
-        // Bulk insert ledger entries. Each carries dedupeKey =
-        // `delivery:charge:{deliveryId}` for retry safety.
-        const ledgerRows = rows
-          .filter((r) => !r.platformFeeAmount.isZero())
-          .map((r) => ({
-            sellerId: job.sellerId,
-            kind: 'DELIVERY_CHARGE' as const,
-            amount: r.platformFeeAmount,
-            deliveryId: r.id,
-            batchJobId: job.id,
-            dedupeKey: `delivery:charge:${r.id}`,
-          }));
-        if (ledgerRows.length > 0) {
-          await tx.platformFeeLedgerEntry.createMany({
-            data: ledgerRows,
-            skipDuplicates: true,
-          });
-        }
-
-        // One aggregate wallet update. Decimal `increment` is safe under
-        // concurrency (PG row lock), and we collapse 5000 row-updates into 1.
-        if (!chunkFeeTotal.isZero()) {
-          await tx.sellerWallet.upsert({
-            where: { sellerId: job.sellerId },
-            create: { sellerId: job.sellerId, balance: chunkFeeTotal },
-            update: { balance: { increment: chunkFeeTotal } },
-          });
-        }
 
         // Apply Customer.jarBalance deltas. Gated on insertResult.count > 0:
         //  - count === 0 → every row was a duplicate (full retry of an
@@ -200,12 +159,11 @@ export class FinishDayChunkService {
 
   // PRIVATE HELPERS ----------------------------------------------------------
 
-  // Pre-generate the delivery row (including ID) so we can use the SAME ID for
-  // the ledger row's dedupeKey AND the audit log entry without an extra round-trip.
+  // Pre-generate the delivery row (including ID) so audit logs can reference
+  // the row without an extra round-trip.
   private buildDeliveryRow(
     job: BatchJob,
     customer: Customer,
-    feePct: Prisma.Decimal,
     override?: FinishDayOverride,
   ): {
     id: string;
@@ -218,8 +176,6 @@ export class FinishDayChunkService {
     emptyReturned: number;
     isSkipped: boolean;
     unitPrice: Prisma.Decimal;
-    platformFeePct: Prisma.Decimal;
-    platformFeeAmount: Prisma.Decimal;
   } {
     // No override → identical to legacy behaviour (qty = defaultQuantity,
     // emptyReturned = qty, not skipped). With an override, the seller's
@@ -227,10 +183,6 @@ export class FinishDayChunkService {
     const { quantity, emptyReturned, isSkipped } = resolveDeliveryPlan(
       customer.defaultQuantity,
       override,
-    );
-    const platformFeeAmount = this.platformFee.feeFor(
-      customer.pricePerJar.mul(quantity),
-      feePct,
     );
     return {
       id: randomUUID(),
@@ -243,8 +195,6 @@ export class FinishDayChunkService {
       emptyReturned,
       isSkipped,
       unitPrice: customer.pricePerJar,
-      platformFeePct: feePct,
-      platformFeeAmount,
     };
   }
 

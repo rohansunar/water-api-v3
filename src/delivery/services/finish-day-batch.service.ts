@@ -9,9 +9,8 @@
 //        1. Validates rider ownership.
 //        2. Resolves the idempotency-key short-circuit (return existing BatchJob).
 //        3. Counts "pending" customers via NOT EXISTS so we can show totals.
-//        4. Snapshots the active deliveryFeePct onto the BatchJob row.
-//        5. Inserts the BatchJob and enqueues the BullMQ job.
-//        6. Exposes a `getStatus` poller for the mobile client.
+//        4. Inserts the BatchJob and enqueues the BullMQ job.
+//        5. Exposes a `getStatus` poller for the mobile client.
 //
 //      Phase 1 adds `confirm()` — the write half of Preview→Confirm. It does a
 //      previewHash staleness check, then enqueues through the SAME path with
@@ -28,7 +27,6 @@ import {
 } from '@nestjs/common';
 import { BatchJob, BatchJobStatus, BatchJobType, Prisma } from '@prisma/client';
 import { AuditActor } from '../../audit-log/audit-log.types';
-import { PlatformFeeService } from '../../platform-fee/services/platform-fee.service';
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { FinishDayQueueService } from '../../queue/services/finish-day-queue.service';
 import { dayStart as toDayStart } from '../../utils/date-range.util';
@@ -66,7 +64,6 @@ export class FinishDayBatchService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly platformFee: PlatformFeeService,
     private readonly queue: FinishDayQueueService,
   ) {}
 
@@ -189,10 +186,7 @@ export class FinishDayBatchService {
       });
     }
 
-    // 3) Snapshot fee% at job start so chunks don't drift if admin edits fees.
-    const { deliveryFeePct } = await this.platformFee.getActive();
-
-    // 4) Cheap COUNT for the initial progress bar total. The worker overwrites
+    // 3) Cheap COUNT for the initial progress bar total. The worker overwrites
     //    it on the first chunk if customers toggled isActive mid-flight.
     const totalCustomers = await this.countPending(
       sellerId,
@@ -205,7 +199,7 @@ export class FinishDayBatchService {
         ? params.overrides
         : undefined;
 
-    // 5) Write the BatchJob row, THEN enqueue (the row must exist before the
+    // 4) Write the BatchJob row, THEN enqueue (the row must exist before the
     //    worker can look it up).
     const job = await this.prisma.batchJob.create({
       data: {
@@ -213,7 +207,6 @@ export class FinishDayBatchService {
         deliveryDate,
         type: BatchJobType.FINISH_DAY,
         status: BatchJobStatus.QUEUED,
-        deliveryFeePct,
         deliveryDayAndAreaId,
         ...(params.riderId ? { riderId: params.riderId } : {}),
         actorRole: actor.role,

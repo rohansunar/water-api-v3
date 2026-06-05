@@ -26,7 +26,6 @@ model PlatformFeeLedgerEntry {
   createdAt            DateTime              @default(now())
 
   seller   Seller    @relation(fields: [sellerId], references: [id])
-  batchJob BatchJob? @relation(fields: [batchJobId], references: [id])
 
   @@index([sellerId, createdAt])
   @@index([sellerId, kind, createdAt])
