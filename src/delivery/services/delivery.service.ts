@@ -365,7 +365,7 @@ export class DeliveryService {
   }
 
   async list(sellerId: string, q: ListDeliveryQueryDto) {
-    // Seller delivery list is optimized for a “month-to-date” default view.
+    // Seller delivery list is optimized for a "month-to-date" default view.
     // If the client provides no date filter, we return records from the 1st of
     // the current UTC month through the end of today (UTC). This makes the
     // mobile home screen useful without requiring query params.
@@ -374,6 +374,19 @@ export class DeliveryService {
     const where: Prisma.DeliveryWhereInput = { sellerId };
     if (q.customerId) where.customerId = q.customerId;
     if (q.riderId) where.riderId = q.riderId;
+    if (q.isSkipped !== undefined) where.isSkipped = q.isSkipped;
+
+    if (q.search) {
+      const term = q.search.trim();
+      where.customer = {
+        OR: [
+          { name: { contains: term, mode: 'insensitive' } },
+          { nameLocal: { contains: term, mode: 'insensitive' } },
+          { phone: { contains: term, mode: 'insensitive' } },
+          { customerCode: { contains: term, mode: 'insensitive' } },
+        ],
+      };
+    }
 
     const range = this.resolveDateFilter(q) ?? this.monthToTodayRangeUtc();
     where.deliveryDate = { gte: range.dayStart, lt: range.dayEndExclusive };
@@ -383,6 +396,12 @@ export class DeliveryService {
         orderBy: [{ deliveryDate: 'desc' }, { createdAt: 'desc' }],
         skip: params.skip,
         take: params.limit,
+        include: {
+          customer: {
+            select: { name: true, nameLocal: true, phone: true, customerCode: true },
+          },
+          rider: { select: { name: true } },
+        },
       }),
       this.prisma.delivery.count({ where }),
     ]);

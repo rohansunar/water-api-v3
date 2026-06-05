@@ -1,6 +1,13 @@
-import { IsEnum, IsISO8601, IsOptional, IsUUID } from 'class-validator';
-import { Period } from '../../utils/period-range.util';
+import { Transform, TransformFnParams } from 'class-transformer';
+import { IsBoolean, IsISO8601, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../../utils/pagination.util';
+
+const toBoolean = ({ value }: TransformFnParams): unknown => {
+  if (typeof value === 'boolean') return value;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  return value;
+};
 
 export class ListDeliveryQueryDto extends PaginationQueryDto {
   @IsOptional()
@@ -16,18 +23,20 @@ export class ListDeliveryQueryDto extends PaginationQueryDto {
   to?: string;
 
   @IsOptional()
-  @IsEnum(Period)
-  period?: Period;
-
-  @IsOptional()
-  @IsISO8601({ strict: true })
-  periodOf?: string;
-
-  @IsOptional()
   @IsUUID()
   customerId?: string;
 
   @IsOptional()
   @IsUUID()
   riderId?: string;
+
+  @IsOptional()
+  @Transform(toBoolean)
+  @IsBoolean()
+  isSkipped?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
 }

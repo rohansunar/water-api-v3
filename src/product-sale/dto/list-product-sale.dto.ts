@@ -1,4 +1,4 @@
-import { IsEnum, IsISO8601, IsOptional, IsUUID } from 'class-validator';
+import { IsEnum, IsISO8601, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { PaymentType } from '@prisma/client';
 import { Period } from '../../utils/period-range.util';
 
@@ -16,14 +16,6 @@ export class ListProductSaleQueryDto {
   to?: string;
 
   @IsOptional()
-  @IsEnum(Period)
-  period?: Period;
-
-  @IsOptional()
-  @IsISO8601({ strict: true })
-  periodOf?: string;
-
-  @IsOptional()
   @IsUUID()
   customerId?: string;
 
@@ -34,4 +26,9 @@ export class ListProductSaleQueryDto {
   @IsOptional()
   @IsEnum(PaymentType)
   paymentType?: PaymentType;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
 }

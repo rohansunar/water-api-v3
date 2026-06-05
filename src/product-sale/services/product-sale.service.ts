@@ -195,6 +195,18 @@ export class ProductSaleService {
     if (q.riderId) where.riderId = q.riderId;
     if (q.paymentType) where.paymentType = q.paymentType;
 
+    if (q.search) {
+      const term = q.search.trim();
+      where.customer = {
+        OR: [
+          { name: { contains: term, mode: 'insensitive' } },
+          { nameLocal: { contains: term, mode: 'insensitive' } },
+          { phone: { contains: term, mode: 'insensitive' } },
+          { customerCode: { contains: term, mode: 'insensitive' } },
+        ],
+      };
+    }
+
     const range = this.resolveDateFilter(q);
     if (range) where.date = { gte: range.dayStart, lt: range.dayEndExclusive };
 
@@ -202,7 +214,12 @@ export class ProductSaleService {
       where,
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
       take: 500,
-      include: { product: { select: { id: true, name: true } } },
+      include: {
+        product: { select: { id: true, name: true } },
+        customer: {
+          select: { name: true, nameLocal: true, phone: true, customerCode: true },
+        },
+      },
     });
   }
 
