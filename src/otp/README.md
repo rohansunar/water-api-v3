@@ -1,18 +1,17 @@
-# OTP Module with SMS Integration
+# OTP Module
 
 ## Overview
 
-This module handles OTP (One-Time Password) generation, verification, and SMS delivery for user authentication.
+This module handles OTP (One-Time Password) generation, verification, and WhatsApp delivery for user authentication.
 
 ## Features
 
 - ✅ Secure OTP generation with HMAC hashing
 - ✅ Configurable OTP expiration (default: 5 minutes)
 - ✅ Rate limiting (max 5 attempts per OTP)
-- ✅ SMS delivery via Ninza SMS API
-- ✅ Flexible SMS provider architecture (easy to swap providers)
-- ✅ Development mode (logs OTP to console instead of sending SMS)
-- ✅ Production-ready error handling
+- ✅ OTP lockout after failed attempts (2 minutes)
+- ✅ WhatsApp delivery for seller authentication
+- ✅ Development mode (logs OTP to console instead of sending)
 
 ## Quick Start
 
@@ -20,15 +19,12 @@ This module handles OTP (One-Time Password) generation, verification, and SMS de
 
 Edit your `.env` file:
 
-# For Production (sends actual SMS)
-SMS_PROVIDER=ninza
-NINZA_SMS_API_KEY=your-actual-api-key-here
-NINZA_SMS_SENDER_ID=15949
-NINZA_SMS_ROUTE=sms
+```env
+# OTP Configuration
+OTP_HMAC_SECRET=your-secret-key-for-hashing-otp-codes
 ```
 
 ### 2. Test in Development
-
 
 ```bash
 npm run start:dev
@@ -39,14 +35,11 @@ When an OTP is requested, you'll see:
 [OtpService] OTP for SELLER 9749155545: 123456 (expires in 5m)
 ```
 
-### 3. Enable SMS in Production
+In development mode, OTPs are logged to console only. In production, OTPs are sent via WhatsApp.
 
-1. Get your API key from Ninza SMS
-2. Update `.env`:
-   ```env
-   NINZA_SMS_API_KEY=your-actual-api-key
-   ```
-3. Restart the application
+### 3. Production Mode
+
+No additional configuration needed. OTPs are automatically sent via WhatsApp to sellers in production.
 
 ## Usage
 
@@ -63,7 +56,7 @@ export class AuthService {
 
   async sendLoginOtp(phone: string, role: UserRole) {
     await this.otpService.issue(phone, role);
-    // OTP is automatically sent via SMS (if enabled)
+    // OTP is sent via WhatsApp for SELLER role
   }
 }
 ```
@@ -77,59 +70,14 @@ async verifyLoginOtp(phone: string, role: UserRole, code: string) {
 }
 ```
 
-## SMS Provider Configuration
+## WhatsApp OTP Sending
 
-### Current Provider: Ninza SMS
+For SELLER role in production:
+1. OTP code is generated and stored in database
+2. OTP is sent via WhatsApp to the seller's registered phone
+3. Message format: `Your verification code is: {code}\n\nThis code expires in 5 minutes.`
 
-**API Endpoint:** `POST https://ninzasms.in.net/auth/send_sms`
-
-**Request Format:**
-```json
-{
-  "sender_id": "15949",
-  "numbers": "9749155545",
-  "rout": "sms",
-  "variables_values": "123456"
-}
-```
-
-**Headers:**
-```
-Authorization: API-KEY
-Content-Type: application/json
-```
-
-### Environment Variables
-
-| Variable | Description | Default | Required |
-|----------|-------------|---------|----------|
-| `SMS_PROVIDER` | SMS provider name | `ninza` | No |
-| `NINZA_SMS_API_URL` | Ninza SMS API endpoint | `https://ninzasms.in.net/auth/send_sms` | Yes (if enabled) |
-| `NINZA_SMS_API_KEY` | Your Ninza SMS API key | - | Yes (if enabled) |
-| `NINZA_SMS_SENDER_ID` | Sender ID for SMS | `15949` | No |
-| `NINZA_SMS_ROUTE` | SMS route type | `sms` | No |
-
-## Adding a New SMS Provider
-
-The architecture is designed for easy provider replacement. See [docs/sms-integration.md](./docs/sms-integration.md) for detailed instructions.
-
-**Quick steps:**
-
-1. Create a new provider class implementing `ISmsProvider`
-2. Add it to the switch statement in `SmsService` constructor
-3. Add provider-specific environment variables
-4. Update `SMS_PROVIDER` in `.env`
-
-Example:
-
-```typescript
-class NewSmsProvider implements ISmsProvider {
-  async sendOtp(phone: string, otp: string): Promise<boolean> {
-    // Your implementation
-    return true;
-  }
-}
-```
+Note: Authentication OTPs are sent for free and do not charge the seller's wallet. Wallet charges apply only to business notification messages (DELIVERY, INVOICE, SALE).
 
 ## Security Features
 
@@ -138,25 +86,16 @@ class NewSmsProvider implements ISmsProvider {
 - **Attempt Limiting**: Maximum 5 verification attempts per OTP
 - **One-time Use**: OTPs are marked as consumed after successful verification
 - **Role-based**: OTPs are scoped to user role (SELLER, ADMIN, etc.)
+- **Phone Lockout**: After 5 failed attempts, phone is locked for 2 minutes
 
 ## Error Handling
 
 The service handles errors gracefully:
-
-- **SMS Failure**: If SMS sending fails, the error is logged but the OTP remains valid
+- **WhatsApp Failure**: If WhatsApp sending fails, the error is logged but the OTP remains valid
 - **Network Issues**: Timeouts and network errors are caught and logged
-- **Invalid Credentials**: API authentication errors are logged with details
+- **Invalid Credentials**: Errors are logged with details
 
-This ensures the authentication flow doesn't break due to SMS provider issues.
-
-## Logging
-
-The service provides detailed logging:
-
-- **Info**: SMS provider initialization, successful deliveries
-- **Debug**: SMS sending attempts with phone numbers
-- **Warn**: SMS service disabled, SMS sending failures
-- **Error**: API errors, network failures
+This ensures the authentication flow doesn't break due to WhatsApp provider issues.
 
 ## Testing
 
@@ -164,36 +103,26 @@ The service provides detailed logging:
 
 1. **Development Mode**:
    ```bash
-   # Set in .env
-   
-   # Start server
    npm run start:dev
-   
    # Request OTP via your auth endpoint
    # Check console for OTP code
    ```
 
 2. **Production Mode**:
-   ```bash
-   NINZA_SMS_API_KEY=your-key
-   
-   # Start server
-   npm run start:prod
-   
-   # Request OTP - SMS will be sent to the phone number
-   ```
+   - OTPs are sent via WhatsApp
+   - Ensure phone number is registered in seller profile
 
 ### Integration Testing
 
 ```typescript
-describe('OTP with SMS', () => {
-  it('should send SMS when OTP is issued', async () => {
+describe('OTP with WhatsApp', () => {
+  it('should send OTP via WhatsApp when OTP is issued', async () => {
     const phone = '9749155545';
     const role = UserRole.SELLER;
     
     await otpService.issue(phone, role);
     
-    // Check SMS was sent (mock or verify logs)
+    // Check WhatsApp was sent (verify logs or mock)
   });
 });
 ```
@@ -202,44 +131,22 @@ describe('OTP with SMS', () => {
 
 ### OTP not received
 
-1. Verify `NINZA_SMS_API_KEY` is correct
-2. Check application logs for SMS errors
-3. Verify phone number format (should match Ninza SMS requirements)
+1. Verify seller has a registered phone number in profile
+2. Check application logs for WhatsApp errors
+3. Verify phone number format
 
-### SMS API errors
+### WhatsApp API errors
 
 Check logs for detailed error messages:
 ```
-[NinzaSmsProvider] Ninza SMS API error: 401 - Invalid API key
+[WhatsAppService] Failed to send WhatsApp message...
 ```
 
 Common issues:
-- Invalid API key
-- Insufficient balance
-- Invalid phone number format
 - Network connectivity issues
-
-
-## Future Enhancements
-
-- [ ] SMS template customization
-- [ ] Retry logic for failed deliveries
-- [ ] Delivery status tracking
-- [ ] Multiple provider fallback
-- [ ] International phone number support
-- [ ] SMS cost tracking
-- [ ] Rate limiting per phone number
+- Invalid phone number format
 
 ## Documentation
 
-- [SMS Integration Guide](./docs/sms-integration.md) - Detailed SMS provider documentation
-- [Admin Controller Docs](../admin/docs/admin.controller.md) - Admin authentication endpoints
-- [Auth Module](../auth/auth.module.ts) - Authentication flow
-
-## Support
-
-For issues or questions:
-1. Check the logs for detailed error messages
-2. Review the [SMS Integration Guide](./docs/sms-integration.md)
-3. Verify environment variables are correctly set
-4. Contact Ninza SMS support for API-specific issues
+- [Auth Controller](../auth/auth.controller.ts) - Authentication endpoints
+- [WhatsApp Service](../../whatsapp/services/whatsapp.service.ts) - WhatsApp provider integration

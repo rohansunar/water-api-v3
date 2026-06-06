@@ -1,10 +1,11 @@
 import { Global, Module } from '@nestjs/common';
 import { OtpService } from './services/otp.service';
-import { SmsService } from './services/sms.service';
+import { WhatsAppModule } from '../whatsapp/whatsapp.module';
 
 @Global()
 @Module({
-  providers: [OtpService, SmsService],
-  exports: [OtpService, SmsService],
+  imports: [WhatsAppModule],
+  providers: [OtpService],
+  exports: [OtpService],
 })
 export class OtpModule {}

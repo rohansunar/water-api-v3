@@ -14,32 +14,32 @@ const prisma = new PrismaClient();
 const DEFAULT_RATES = [
   {
     kind: WhatsAppMessageKind.DELIVERY,
-    pricePerMsg: new Prisma.Decimal(1.50), // ₹1.50 per delivery notification
+    pricePerMsg: new Prisma.Decimal(30), // ₹1.50 per delivery notification
     isActive: true,
   },
   {
     kind: WhatsAppMessageKind.SALE,
-    pricePerMsg: new Prisma.Decimal(1.50), // ₹1.50 per sale notification
+    pricePerMsg: new Prisma.Decimal(.30), // ₹1.50 per sale notification
     isActive: true,
   },
   {
     kind: WhatsAppMessageKind.INVOICE,
-    pricePerMsg: new Prisma.Decimal(2.00), // ₹2.00 per invoice message
+    pricePerMsg: new Prisma.Decimal(1.00), // ₹2.00 per invoice message
     isActive: true,
   },
   {
     kind: WhatsAppMessageKind.OTP,
-    pricePerMsg: new Prisma.Decimal(0.50), // ₹0.50 per OTP (lower cost)
+    pricePerMsg: new Prisma.Decimal(0.00), // Free - authentication OTPs don't charge wallet
     isActive: true,
   },
   {
     kind: WhatsAppMessageKind.NOTIFICATION,
-    pricePerMsg: new Prisma.Decimal(1.00), // ₹1.00 per general notification
+    pricePerMsg: new Prisma.Decimal(.50), // ₹1.00 per general notification
     isActive: true,
   },
   {
     kind: WhatsAppMessageKind.OTHER,
-    pricePerMsg: new Prisma.Decimal(1.50), // ₹1.50 per other message
+    pricePerMsg: new Prisma.Decimal(.50), // ₹1.50 per other message
     isActive: true,
   },
 ];

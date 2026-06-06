@@ -7,7 +7,7 @@ import {
 import { UserRole } from '@prisma/client';
 import { createHmac, randomInt } from 'crypto';
 import { PrismaService } from '../../prisma/services/prisma.service';
-import { SmsService } from './sms.service';
+import { WhatsAppService } from '../../whatsapp/services/whatsapp.service';
 
 const OTP_TTL_MINUTES = 5;
 const OTP_MAX_ATTEMPTS = 5;
@@ -31,7 +31,7 @@ export class OtpService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly smsService: SmsService,
+    private readonly whatsappService: WhatsAppService,
   ) {}
 
   async issue(phone: string, role: UserRole): Promise<void> {
@@ -71,9 +71,31 @@ export class OtpService {
       );
     }
 
-    const smsSent = await this.smsService.sendOtp(phone, code);
-    if (!smsSent && this.smsService.isEnabled()) {
-      this.logger.warn(`Failed to send SMS to ${phone}, but OTP was created`);
+    // Send OTP via WhatsApp for SELLER authentication
+    if (role === UserRole.SELLER && process.env.NODE_ENV === 'production') {
+      const seller = await this.prisma.seller.findFirst({
+        where: { phone },
+        select: { id: true },
+      });
+
+      if (seller) {
+        const formattedPhone = this.whatsappService.formatPhoneNumber(phone);
+        if (this.whatsappService.validatePhoneNumber(formattedPhone)) {
+          try {
+            await this.whatsappService.sendTextMessage(
+              formattedPhone,
+              `Your verification code is: ${code}\n\nThis code expires in ${OTP_TTL_MINUTES} minutes.`,
+              `otp_${seller.id}_${Date.now()}`,
+            );
+            this.logger.log(`OTP sent via WhatsApp to seller ${phone}`);
+          } catch (error) {
+            this.logger.error(
+              `Failed to send OTP via WhatsApp to ${phone}:`,
+              error,
+            );
+          }
+        }
+      }
     }
   }
 

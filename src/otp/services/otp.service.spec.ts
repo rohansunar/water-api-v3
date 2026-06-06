@@ -1,6 +1,7 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { OtpService } from './otp.service';
 import type { PrismaService } from '../../prisma/services/prisma.service';
+import type { WhatsAppService } from '../../whatsapp/services/whatsapp.service';
 
 describe('OtpService', () => {
   const createMockPrisma = () => {
@@ -9,20 +10,28 @@ describe('OtpService', () => {
       update: jest.fn().mockResolvedValue({}),
       create: jest.fn().mockResolvedValue({}),
     };
-    return { otpCode } as unknown as PrismaService;
+    const seller = {
+      findFirst: jest.fn().mockResolvedValue(null),
+    };
+    return { otpCode, seller } as unknown as PrismaService;
   };
 
-  const createMockSmsService = () => ({
-    sendOtp: jest.fn().mockResolvedValue(true),
-    isEnabled: jest.fn().mockReturnValue(true),
-  });
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-return
+  const createMockWhatsAppService = (): jest.Mocked<WhatsAppService> =>
+    ({
+      sendTextMessage: jest.fn().mockResolvedValue('mock_msg_id'),
+      sendTemplateMessage: jest.fn(),
+      sendMediaMessage: jest.fn(),
+      validatePhoneNumber: jest.fn().mockReturnValue(true),
+      formatPhoneNumber: jest.fn().mockImplementation((phone: string) => phone),
+    }) as unknown as jest.Mocked<WhatsAppService>;
 
   describe('verify', () => {
     it('throws NO_OTP_REQUESTED when no OTP record exists', async () => {
       const prisma = createMockPrisma();
       (prisma.otpCode.findFirst as jest.Mock).mockResolvedValue(null);
-      const smsService = createMockSmsService();
-      const sut = new OtpService(prisma, smsService as any);
+      const whatsappService = createMockWhatsAppService();
+      const sut = new OtpService(prisma, whatsappService);
 
       await expect(
         sut.verify('+911234567890', 'SELLER', '123456'),
@@ -38,8 +47,8 @@ describe('OtpService', () => {
         expiresAt: new Date(Date.now() - 6 * 60 * 1000),
         codeHash: 'hash',
       });
-      const smsService = createMockSmsService();
-      const sut = new OtpService(prisma, smsService as any);
+      const whatsappService = createMockWhatsAppService();
+      const sut = new OtpService(prisma, whatsappService);
 
       await expect(
         sut.verify('+911234567890', 'SELLER', '123456'),
@@ -55,8 +64,8 @@ describe('OtpService', () => {
         expiresAt: new Date(Date.now() + 5 * 60 * 1000),
         codeHash: 'wronghash',
       });
-      const smsService = createMockSmsService();
-      const sut = new OtpService(prisma, smsService as any);
+      const whatsappService = createMockWhatsAppService();
+      const sut = new OtpService(prisma, whatsappService);
 
       await expect(
         sut.verify('+911234567890', 'SELLER', '654321'),
@@ -68,6 +77,7 @@ describe('OtpService', () => {
       const futureDate = new Date(Date.now() + 5 * 60 * 1000);
 
       // Mock hash to return a known value
+      // eslint-disable-next-line @typescript-eslint/unbound-method
       const hashSpy = jest
         .spyOn(OtpService.prototype as any, 'hash')
         .mockReturnValue('hash');
@@ -78,8 +88,8 @@ describe('OtpService', () => {
         expiresAt: futureDate,
         codeHash: 'hash',
       });
-      const smsService = createMockSmsService();
-      const sut = new OtpService(prisma, smsService as any);
+      const whatsappService = createMockWhatsAppService();
+      const sut = new OtpService(prisma, whatsappService);
 
       await sut.verify('+911234567890', 'SELLER', '123456');
       expect(prisma.otpCode.update).toHaveBeenCalledWith({
@@ -95,7 +105,8 @@ describe('OtpService', () => {
     it('throws RATE_LIMITED when user is locked out', async () => {
       const prisma = createMockPrisma();
       (prisma.otpCode.findFirst as jest.Mock).mockImplementation(
-        ({ where }) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        ({ where }: any) => {
           if (where?.lockedAt !== undefined) {
             return Promise.resolve({
               lockedAt: new Date(Date.now() - 1 * 60 * 1000),
@@ -104,8 +115,8 @@ describe('OtpService', () => {
           return Promise.resolve(null);
         },
       );
-      const smsService = createMockSmsService();
-      const sut = new OtpService(prisma, smsService as any);
+      const whatsappService = createMockWhatsAppService();
+      const sut = new OtpService(prisma, whatsappService);
 
       await expect(sut.issue('+911234567890', 'SELLER')).rejects.toThrow(
         BadRequestException,
@@ -114,9 +125,17 @@ describe('OtpService', () => {
 
     it('creates new OTP record when no existing record', async () => {
       const prisma = createMockPrisma();
-      (prisma.otpCode.findFirst as jest.Mock).mockResolvedValue(null);
-      const smsService = createMockSmsService();
-      const sut = new OtpService(prisma, smsService as any);
+      (prisma.otpCode.findFirst as jest.Mock).mockImplementation(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        ({ where }: any) => {
+          if (where?.lockedAt !== undefined) {
+            return Promise.resolve(null);
+          }
+          return Promise.resolve(null);
+        },
+      );
+      const whatsappService = createMockWhatsAppService();
+      const sut = new OtpService(prisma, whatsappService);
 
       await sut.issue('+911234567890', 'SELLER');
 
@@ -126,15 +145,16 @@ describe('OtpService', () => {
     it('updates existing OTP record when one exists', async () => {
       const prisma = createMockPrisma();
       (prisma.otpCode.findFirst as jest.Mock).mockImplementation(
-        ({ where }) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        ({ where }: any) => {
           if (where?.lockedAt !== undefined) {
             return Promise.resolve(null);
           }
           return Promise.resolve({ id: 'otp1', attempts: 1, lockedAt: null });
         },
       );
-      const smsService = createMockSmsService();
-      const sut = new OtpService(prisma, smsService as any);
+      const whatsappService = createMockWhatsAppService();
+      const sut = new OtpService(prisma, whatsappService);
 
       await sut.issue('+911234567890', 'SELLER');
 
