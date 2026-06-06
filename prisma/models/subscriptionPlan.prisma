@@ -11,6 +11,7 @@ model SubscriptionPlan {
   monthlyPrice    Decimal              @db.Decimal(10, 2)
   yearlyPrice     Decimal              @db.Decimal(10, 2)
   customerLimit   Int
+  canAccessWhatsApp     Boolean        @default(false)
   canAccessRiderApp     Boolean        @default(false)
   canAccessAccounts     Boolean        @default(false)
   canAccessStock        Boolean        @default(false)

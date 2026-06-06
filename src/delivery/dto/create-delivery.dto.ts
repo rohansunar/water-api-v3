@@ -43,4 +43,8 @@ export class CreateDeliveryDto {
   @IsNumber()
   @Min(0)
   unitPrice?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  sendWhatsApp?: boolean;
 }

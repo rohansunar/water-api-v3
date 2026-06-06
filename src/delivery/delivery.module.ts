@@ -15,8 +15,9 @@ import { WeeklyDeliveryPdfService } from './services/weekly-delivery-pdf.service
 // Async path = FinishDayBatchService (producer) + FinishDayProcessor (worker)
 // + FinishDayChunkService (per-chunk TX). The QueueModule is @Global so it
 // does not need to be imported here.
+import { WhatsAppModule } from '../whatsapp/whatsapp.module';
 @Module({
-  imports: [AuditLogModule],
+  imports: [AuditLogModule, WhatsAppModule],
   controllers: [
     DeliveryController,
     AdminDeliveryController,

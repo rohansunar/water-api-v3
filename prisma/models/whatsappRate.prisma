@@ -1,0 +1,19 @@
+enum WhatsAppMessageKind {
+  DELIVERY
+  SALE
+  INVOICE
+  OTP
+  NOTIFICATION
+  OTHER
+}
+
+model WhatsAppRate {
+  id            String              @id @default(uuid())
+  kind          WhatsAppMessageKind
+  pricePerMsg   Decimal             @db.Decimal(10, 2)
+  isActive      Boolean             @default(true)
+  effectiveFrom DateTime            @default(now())
+  createdAt     DateTime            @default(now())
+
+  @@index([kind, isActive, effectiveFrom])
+}

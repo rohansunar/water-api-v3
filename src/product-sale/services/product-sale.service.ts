@@ -19,6 +19,10 @@ import { CreateProductSaleDto } from '../dto/create-product-sale.dto';
 import { ListProductSaleQueryDto } from '../dto/list-product-sale.dto';
 import { ProductSaleSummaryQueryDto } from '../dto/product-sale-summary.dto';
 import { UpdateProductSaleDto } from '../dto/update-product-sale.dto';
+import {
+  WhatsAppNotificationService,
+  WhatsAppSendResult,
+} from '../../whatsapp/services/whatsapp-notification.service';
 
 interface DateFilterInput {
   date?: string;
@@ -33,6 +37,7 @@ export class ProductSaleService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
+    private readonly whatsappNotification: WhatsAppNotificationService,
   ) {}
 
   async record(sellerId: string, dto: CreateProductSaleDto, actor: AuditActor) {
@@ -232,5 +237,12 @@ export class ProductSaleService {
     }
     if (q.date) return { type: 'day' as const, from: fromIso, to: toIso };
     return { type: 'custom' as const, from: fromIso, to: toIso };
+  }
+
+  async sendWhatsAppNotification(
+    sellerId: string,
+    saleId: string,
+  ): Promise<WhatsAppSendResult> {
+    return this.whatsappNotification.sendSaleNotification(sellerId, saleId);
   }
 }

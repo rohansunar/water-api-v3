@@ -1,0 +1,26 @@
+enum WalletTransactionType {
+  TOP_UP
+  SUBSCRIPTION_DEDUCTION
+  WHATSAPP_DEDUCTION
+  ADMIN_ADJUSTMENT
+  REFUND
+}
+
+model WalletTransaction {
+  id                   String                @id @default(uuid())
+  sellerId             String
+  type                 WalletTransactionType
+  amount               Decimal               @db.Decimal(14, 2)
+  balanceBefore        Decimal               @db.Decimal(14, 2)
+  balanceAfter         Decimal               @db.Decimal(14, 2)
+  sellerSubscriptionId String?
+  whatsAppMessageLogId String?
+  reference            String?
+  note                 String?
+  createdAt            DateTime              @default(now())
+
+  seller Seller @relation(fields: [sellerId], references: [id])
+
+  @@index([sellerId, createdAt])
+  @@index([sellerId, type, createdAt])
+}

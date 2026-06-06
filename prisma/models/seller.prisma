@@ -26,12 +26,12 @@ model Seller {
   cashCollections      CashCollection[]
   invoices             Invoice[]
   payments             Payment[]
-  platformFeePayments  PlatformFeePayment[]
-  platformFeeLedger    PlatformFeeLedgerEntry[]
   deliveryDaysAndAreas DeliveryDayAndArea[]
   verifiedCollections  CashCollection[] @relation("VerifiedBySeller")
   auditLogs            AuditLog[]
   wallet               SellerWallet?
+  walletTransactions   WalletTransaction[]
   batchJobs            BatchJob[]
   subscriptions        SellerSubscription[]
+  whatsAppLogs         WhatsAppMessageLog[]
 }

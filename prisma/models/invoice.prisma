@@ -18,8 +18,9 @@ model Invoice {
   previousBalance Decimal   @default(0.00) @db.Decimal(10, 2)
   adjustments     Decimal   @default(0.00) @db.Decimal(10, 2)
   adjustmentNote  String?
-  totalAmount     Decimal   @db.Decimal(10, 2)
+  totalAmount     Decimal  @db.Decimal(10, 2)
   whatsappSentAt  DateTime?
+  whatsappMessageId String?
   paidAt          DateTime?
   createdAt       DateTime  @default(now())
 

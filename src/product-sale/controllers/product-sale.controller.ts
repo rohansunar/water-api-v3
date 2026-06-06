@@ -19,6 +19,7 @@ import { ListProductSaleQueryDto } from '../dto/list-product-sale.dto';
 import { ProductSaleSummaryQueryDto } from '../dto/product-sale-summary.dto';
 import { UpdateProductSaleDto } from '../dto/update-product-sale.dto';
 import { ProductSaleService } from '../services/product-sale.service';
+import { WhatsAppSendResult } from '../../whatsapp/services/whatsapp-notification.service';
 
 @Controller('seller/product-sales')
 @Roles(UserRole.SELLER)
@@ -58,5 +59,13 @@ export class ProductSaleController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.sales.remove(user.sub, id, toAuditActor(user));
+  }
+
+  @Post(':id/send-whatsapp')
+  sendWhatsApp(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<WhatsAppSendResult> {
+    return this.sales.sendWhatsAppNotification(user.sub, id);
   }
 }

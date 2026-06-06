@@ -1,0 +1,36 @@
+enum WhatsAppMessageStatus {
+  PENDING                     // Message log created, not yet sent
+  SENT                        // Provider accepted message
+  CHARGED                     // Wallet successfully deducted
+  SENT_BUT_UNPAID            // Sent but insufficient balance (debt)
+  FAILED                      // Send failed, no charge
+  DELIVERED                   // Final delivery confirmed
+  DELIVERED_BUT_FAILED       // Late failure, refunded
+}
+
+model WhatsAppMessageLog {
+  id                  String                @id @default(uuid())
+  sellerId            String
+  kind                WhatsAppMessageKind
+  status              WhatsAppMessageStatus
+  recipient           String
+  providerMessageId   String?
+  idempotencyKey      String?               @unique
+  chargedAmount       Decimal               @default(0.00) @db.Decimal(10, 2)
+  walletBalanceBefore Decimal?              @db.Decimal(14, 2)
+  walletBalanceAfter  Decimal?              @db.Decimal(14, 2)
+  walletTransactionId String?               // Link to wallet transaction
+  relatedDeliveryId   String?
+  relatedSaleId       String?
+  relatedInvoiceId    String?
+  errorMessage        String?
+  createdAt           DateTime              @default(now())
+  sentAt              DateTime?
+
+  seller Seller @relation(fields: [sellerId], references: [id])
+
+  @@index([sellerId, createdAt])
+  @@index([sellerId, kind, createdAt])
+  @@index([sellerId, status])
+  @@index([idempotencyKey])
+}

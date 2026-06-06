@@ -18,9 +18,11 @@ import { Roles } from '../../auth/decorators/roles.decorator';
 import type { JwtPayload } from '../../auth/auth.types';
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { CustomerInvoiceQueryDto } from '../dto/customer-invoice.dto';
+import { BulkSendWhatsAppDto } from '../dto/bulk-send-whatsapp.dto';
 import { ListInvoiceQueryDto } from '../dto/list-invoice.dto';
 import { InvoiceService } from '../services/invoice.service';
 import { InvoiceStorageService } from '../services/invoice-storage.service';
+import { WhatsAppSendResult } from '../../whatsapp/services/whatsapp-notification.service';
 
 @Controller('seller/invoices')
 @Roles(UserRole.SELLER)
@@ -60,5 +62,21 @@ export class InvoiceController {
     @Body() dto: CustomerInvoiceQueryDto,
   ) {
     return this.invoices.generateForCustomer(user.sub, customerId, dto.month);
+  }
+
+  @Post(':id/send-whatsapp')
+  async sendWhatsApp(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<WhatsAppSendResult> {
+    return this.invoices.sendWhatsAppNotification(user.sub, id);
+  }
+
+  @Post('bulk-send-whatsapp')
+  async bulkSendWhatsApp(
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: BulkSendWhatsAppDto,
+  ) {
+    return this.invoices.bulkSendWhatsApp(user.sub, dto);
   }
 }

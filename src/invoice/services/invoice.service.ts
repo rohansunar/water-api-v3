@@ -7,7 +7,12 @@ import {
 import { PaymentType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { ensureEmptyJarProduct } from '../../product/jar-product.util';
+import {
+  WhatsAppNotificationService,
+  WhatsAppSendResult,
+} from '../../whatsapp/services/whatsapp-notification.service';
 import { ListInvoiceQueryDto } from '../dto/list-invoice.dto';
+import { BulkSendWhatsAppDto } from '../dto/bulk-send-whatsapp.dto';
 import { InvoiceStorageService } from './invoice-storage.service';
 import { InvoicePdfService } from './invoice-pdf.service';
 
@@ -17,6 +22,7 @@ export class InvoiceService {
     private readonly prisma: PrismaService,
     private readonly invoiceStorage: InvoiceStorageService,
     private readonly invoicePdf: InvoicePdfService,
+    private readonly whatsappNotification: WhatsAppNotificationService,
   ) {}
 
   async list(sellerId: string, q: ListInvoiceQueryDto) {
@@ -420,6 +426,84 @@ export class InvoiceService {
       where: { id: customerId },
       data: { balance },
     });
+  }
+
+  async sendWhatsAppNotification(
+    sellerId: string,
+    invoiceId: string,
+  ): Promise<WhatsAppSendResult> {
+    return this.whatsappNotification.sendInvoiceNotification(
+      sellerId,
+      invoiceId,
+    );
+  }
+
+  async bulkSendWhatsApp(sellerId: string, dto: BulkSendWhatsAppDto) {
+    const targetMonth = dto.month ?? monthsAgo(1);
+
+    const where: Prisma.InvoiceWhereInput = {
+      sellerId,
+      month: targetMonth,
+    };
+    if (dto.customerIds && dto.customerIds.length > 0) {
+      where.customerId = { in: dto.customerIds };
+    }
+
+    const invoices = await this.prisma.invoice.findMany({
+      where,
+      select: { id: true, whatsappSentAt: true },
+      take: 200,
+    });
+
+    const results: Array<{
+      invoiceId: string;
+      success: boolean;
+      status: string;
+      messageId?: string;
+      chargedAmount?: string;
+      error?: string;
+    }> = [];
+
+    for (const invoice of invoices) {
+      if (invoice.whatsappSentAt) {
+        continue;
+      }
+
+      try {
+        const sendResult =
+          await this.whatsappNotification.sendInvoiceNotification(
+            sellerId,
+            invoice.id,
+          );
+        results.push({
+          invoiceId: invoice.id,
+          success: sendResult.success,
+          status: sendResult.status,
+          messageId: sendResult.messageId,
+          chargedAmount: sendResult.chargedAmount,
+          error: sendResult.error,
+        });
+        continue;
+      } catch (error) {
+        const message = (error as Error)?.message ?? 'Unknown error';
+        results.push({
+          invoiceId: invoice.id,
+          success: false,
+          status: 'FAILED',
+          error: message,
+        });
+      }
+    }
+
+    const sent = results.filter((item) => item.success);
+    const failed = results.filter((item) => !item.success);
+
+    return {
+      queued: invoices.length,
+      sent: sent.length,
+      failed: failed.length,
+      results,
+    };
   }
 }
 

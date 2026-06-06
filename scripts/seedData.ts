@@ -34,9 +34,6 @@ async function main() {
 
   await prisma.$connect();
 
-  const desiredPlatformFeePct = new Prisma.Decimal(5);
-  const desiredWhatsappMonthlyFee = new Prisma.Decimal(1500);
-
   const adminUsername = process.env.SEED_ADMIN_USERNAME ?? 'admin';
   const adminPassword = process.env.SEED_ADMIN_PASSWORD ?? 'admin@12345';
   const admin = await prisma.admin.upsert({
@@ -263,35 +260,6 @@ async function main() {
     }
   }
 
-  // Seed default platform fee (keep for backward compatibility during migration)
-  const currentPlatformFee = await prisma.platformFee.findFirst({
-    where: { isActive: true },
-    orderBy: { effectiveFrom: 'desc' },
-  });
-
-  const platformFeeAlreadySet =
-    currentPlatformFee?.deliveryFeePct?.equals(desiredPlatformFeePct) &&
-    currentPlatformFee?.saleFeePct?.equals(desiredPlatformFeePct) &&
-    currentPlatformFee?.whatsappFee?.equals(desiredWhatsappMonthlyFee);
-
-  if (!platformFeeAlreadySet) {
-    await prisma.$transaction(async (tx) => {
-      await tx.platformFee.updateMany({
-        where: { isActive: true },
-        data: { isActive: false },
-      });
-      await tx.platformFee.create({
-        data: {
-          deliveryFeePct: desiredPlatformFeePct,
-          saleFeePct: desiredPlatformFeePct,
-          whatsappFee: desiredWhatsappMonthlyFee,
-          isActive: true,
-          effectiveFrom: new Date(),
-        },
-      });
-    });
-  }
-
   const insertedSellers = await prisma.seller.count({
     where: { phone: { in: sellers.map((s) => s.phone) } },
   });
@@ -307,7 +275,7 @@ async function main() {
 
   // eslint-disable-next-line no-console
   console.log(
-    `Seeded admin=${admin.username}, sellers=${insertedSellers}, areas=${insertedAreas}, customers=${insertedCustomers}, products=${insertedProducts}, platformFeePct=5%, whatsappFee=1500`,
+    `Seeded admin=${admin.username}, sellers=${insertedSellers}, areas=${insertedAreas}, customers=${insertedCustomers}, products=${insertedProducts}`,
   );
 }
 

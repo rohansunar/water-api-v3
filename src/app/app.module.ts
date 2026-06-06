@@ -11,17 +11,21 @@ import { DeliveryDayAndAreaModule } from '../delivery-day-and-area/delivery-day-
 import { InvoiceModule } from '../invoice/invoice.module';
 import { OtpModule } from '../otp/otp.module';
 import { PaymentModule } from '../payment/payment.module';
-import { PlatformFeeModule } from '../platform-fee/platform-fee.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { ProductModule } from '../product/product.module';
 import { ProductSaleModule } from '../product-sale/product-sale.module';
 import { QueueModule } from '../queue/queue.module';
 import { SellerModule } from '../seller/seller.module';
 import { SubscriptionModule } from '../subscription/subscription.module';
+import { WalletModule } from '../wallet/wallet.module';
+import { WhatsAppBillingModule } from '../whatsapp-billing/whatsapp-billing.module';
 
 @Module({
   imports: [
     PrismaModule,
+    // QueueModule is @Global — must be imported once at the root.
+    // It provides BullMQ + Redis to any module that needs async processing
+    // (currently DeliveryModule's finish-day pipeline).
     QueueModule,
     AuthModule,
     OtpModule,
@@ -35,9 +39,10 @@ import { SubscriptionModule } from '../subscription/subscription.module';
     DashboardModule,
     InvoiceModule,
     PaymentModule,
-    PlatformFeeModule,
     AuditLogModule,
     SubscriptionModule,
+    WalletModule, // Phase 3: Prepaid wallet for WhatsApp billing and subscriptions
+    WhatsAppBillingModule, // Phase 4: Post-send WhatsApp billing
   ],
   controllers: [AppController],
   providers: [AppService],

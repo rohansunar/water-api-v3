@@ -9,6 +9,8 @@ model Delivery {
   emptyReturned     Int      @default(0)
   isSkipped         Boolean  @default(false)
   unitPrice         Decimal  @db.Decimal(10, 2)
+  whatsappSentAt    DateTime?
+  whatsappMessageId String?
   createdAt         DateTime @default(now())
 
   seller   Seller    @relation(fields: [sellerId], references: [id])

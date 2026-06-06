@@ -47,7 +47,7 @@ export class PlanAccessService {
 
   async assertFeatureEnabled(
     sellerId: string,
-    featureCode: 'RIDER_APP' | 'ACCOUNTS' | 'STOCK',
+    featureCode: 'WHATSAPP' | 'RIDER_APP' | 'ACCOUNTS' | 'STOCK',
   ): Promise<void> {
     const plan = await this.getPlanSnapshot(sellerId);
     if (!plan) {
@@ -55,6 +55,7 @@ export class PlanAccessService {
     }
 
     const featureMap: Record<string, keyof SubscriptionPlan> = {
+      WHATSAPP: 'canAccessWhatsApp',
       RIDER_APP: 'canAccessRiderApp',
       ACCOUNTS: 'canAccessAccounts',
       STOCK: 'canAccessStock',

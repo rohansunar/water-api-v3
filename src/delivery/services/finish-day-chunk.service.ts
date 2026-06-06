@@ -170,7 +170,7 @@ export class FinishDayChunkService {
     sellerId: string;
     customerId: string;
     riderId: string | null;
-    batchJobId: string;
+    batchJobId: string | null;
     deliveryDate: Date;
     quantity: number;
     emptyReturned: number;
@@ -198,15 +198,17 @@ export class FinishDayChunkService {
     };
   }
 
-  // The audit-snapshot util expects a Delivery shape. We feed it our pre-built
-  // row plus a synthetic createdAt — keeps the helper reusable without forcing
-  // the worker to re-query freshly inserted rows.
+  // The audit-snapshot util expects a Delivery-like input shape. We feed it
+  // our pre-built row plus a synthetic createdAt — keeps the helper reusable
+  // without forcing the worker to re-query freshly inserted rows.
   private toSnapshotInput(
     row: ReturnType<FinishDayChunkService['buildDeliveryRow']>,
     job: BatchJob,
-  ): Delivery {
+  ) {
     return {
       ...row,
+      whatsappSentAt: null,
+      whatsappMessageId: null,
       createdAt: job.startedAt ?? job.createdAt,
     };
   }

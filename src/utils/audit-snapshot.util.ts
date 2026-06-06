@@ -1,4 +1,4 @@
-import { Delivery, Sale } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 
 export interface DeliverySnapshot {
   id: string;
@@ -10,6 +10,8 @@ export interface DeliverySnapshot {
   emptyReturned: number;
   isSkipped: boolean;
   unitPrice: string;
+  whatsappSentAt?: string | null;
+  whatsappMessageId?: string | null;
 }
 
 export interface SaleSnapshot {
@@ -25,32 +27,37 @@ export interface SaleSnapshot {
   paymentType: string;
 }
 
-export function deliverySnapshot(d: Delivery): DeliverySnapshot {
+export function deliverySnapshot(d: unknown): DeliverySnapshot {
+  const row = d as Record<string, unknown>;
   return {
-    id: d.id,
-    sellerId: d.sellerId,
-    customerId: d.customerId,
-    riderId: d.riderId,
-    deliveryDate: d.deliveryDate.toISOString().slice(0, 10),
-    quantity: d.quantity,
-    emptyReturned: d.emptyReturned,
-    isSkipped: d.isSkipped,
-    unitPrice: d.unitPrice.toFixed(2),
+    id: row.id as string,
+    sellerId: row.sellerId as string,
+    customerId: row.customerId as string,
+    riderId: row.riderId as string | null,
+    deliveryDate: (row.deliveryDate as Date).toISOString().slice(0, 10),
+    quantity: row.quantity as number,
+    emptyReturned: row.emptyReturned as number,
+    isSkipped: row.isSkipped as boolean,
+    unitPrice: (row.unitPrice as Prisma.Decimal).toFixed(),
+    whatsappSentAt:
+      (row.whatsappSentAt as Date | undefined)?.toISOString() ?? null,
+    whatsappMessageId: (row.whatsappMessageId as string | undefined) ?? null,
   };
 }
 
-export function saleSnapshot(s: Sale): SaleSnapshot {
+export function saleSnapshot(s: unknown): SaleSnapshot {
+  const row = s as Record<string, unknown>;
   return {
-    id: s.id,
-    sellerId: s.sellerId,
-    customerId: s.customerId,
-    riderId: s.riderId,
-    productId: s.productId,
-    date: s.date.toISOString(),
-    quantity: s.quantity,
-    unitPrice: s.unitPrice.toFixed(2),
-    totalAmount: s.totalAmount.toFixed(2),
-    paymentType: s.paymentType,
+    id: row.id as string,
+    sellerId: row.sellerId as string,
+    customerId: row.customerId as string,
+    riderId: row.riderId as string | null,
+    productId: row.productId as string,
+    date: (row.date as Date).toISOString(),
+    quantity: row.quantity as number,
+    unitPrice: (row.unitPrice as Prisma.Decimal).toFixed(),
+    totalAmount: (row.totalAmount as Prisma.Decimal).toFixed(),
+    paymentType: row.paymentType as string,
   };
 }
 

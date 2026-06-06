@@ -33,6 +33,10 @@ import { CreateDeliveryDto } from '../dto/create-delivery.dto';
 import { FinishDayDto } from '../dto/finish-day.dto';
 import { ListDeliveryQueryDto } from '../dto/list-delivery.dto';
 import { UpdateDeliveryDto } from '../dto/update-delivery.dto';
+import {
+  WhatsAppNotificationService,
+  WhatsAppSendResult,
+} from '../../whatsapp/services/whatsapp-notification.service';
 
 type DeliveryRow = Pick<
   Prisma.DeliveryGetPayload<true>,
@@ -52,6 +56,7 @@ export class DeliveryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
+    private readonly whatsappNotification: WhatsAppNotificationService,
   ) {}
 
   async record(sellerId: string, dto: CreateDeliveryDto, actor: AuditActor) {
@@ -85,10 +90,10 @@ export class DeliveryService {
     const quantity = isSkipped ? 0 : (dto.quantity ?? customer.defaultQuantity);
     const emptyReturned = dto.emptyReturned ?? quantity;
 
-    return this.prisma.$transaction(async (tx) => {
-      let created: Delivery;
+    const created = await this.prisma.$transaction(async (tx) => {
+      let delivery: Delivery;
       try {
-        created = await tx.delivery.create({
+        delivery = await tx.delivery.create({
           data: {
             sellerId,
             customerId: customer.id,
@@ -113,9 +118,9 @@ export class DeliveryService {
       // `increment` avoids the read-modify-write race that would happen if
       // two riders recorded for the same customer on the same day.
       const balanceDelta = netJarChange({
-        quantity: created.quantity,
-        emptyReturned: created.emptyReturned,
-        isSkipped: created.isSkipped,
+        quantity: delivery.quantity,
+        emptyReturned: delivery.emptyReturned,
+        isSkipped: delivery.isSkipped,
       });
       if (balanceDelta !== 0) {
         await tx.customer.update({
@@ -128,16 +133,41 @@ export class DeliveryService {
         {
           sellerId,
           entityType: AuditEntityType.DELIVERY,
-          entityId: created.id,
+          entityId: delivery.id,
           action: AuditAction.CREATED,
           actor,
-          snapshot: deliverySnapshot(created),
+          snapshot: deliverySnapshot(delivery),
         },
         tx,
       );
 
-      return created;
+      return delivery;
     });
+
+    // Send WhatsApp notification if requested (non-blocking)
+    let whatsappResult: WhatsAppSendResult | undefined;
+    if (dto.sendWhatsApp) {
+      try {
+        whatsappResult =
+          await this.whatsappNotification.sendDeliveryNotification(
+            sellerId,
+            created.id,
+          );
+      } catch (error) {
+        // WhatsApp failure should not affect delivery creation
+        // Log error but continue
+        whatsappResult = {
+          success: false,
+          status: 'FAILED',
+          error: (error as Error).message,
+        };
+      }
+    }
+
+    return {
+      delivery: created,
+      ...(whatsappResult && { whatsapp: whatsappResult }),
+    };
   }
 
   async finishDay(sellerId: string, dto: FinishDayDto, actor: AuditActor) {
@@ -402,5 +432,19 @@ export class DeliveryService {
       where: { id: riderId, sellerId },
     });
     if (!rider) throw new NotFoundException('Rider not found');
+  }
+
+  /**
+   * Send WhatsApp notification for existing delivery
+   * Allows manual/retry sends after delivery creation
+   */
+  async sendWhatsAppNotification(
+    sellerId: string,
+    deliveryId: string,
+  ): Promise<WhatsAppSendResult> {
+    return this.whatsappNotification.sendDeliveryNotification(
+      sellerId,
+      deliveryId,
+    );
   }
 }

@@ -27,6 +27,7 @@ import { FinishDayPreviewDto } from '../dto/finish-day-preview.dto';
 import { FinishDayConfirmDto } from '../dto/finish-day-confirm.dto';
 import { ListDeliveryQueryDto } from '../dto/list-delivery.dto';
 import { UpdateDeliveryDto } from '../dto/update-delivery.dto';
+import { WhatsAppSendResult } from '../../whatsapp/services/whatsapp-notification.service';
 
 // DeliveryController — seller-facing delivery endpoints.
 // Phase 2 changes:
@@ -136,5 +137,13 @@ export class DeliveryController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.deliveries.remove(user.sub, id, toAuditActor(user));
+  }
+
+  @Post(':id/send-whatsapp')
+  sendWhatsApp(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<WhatsAppSendResult> {
+    return this.deliveries.sendWhatsAppNotification(user.sub, id);
   }
 }
