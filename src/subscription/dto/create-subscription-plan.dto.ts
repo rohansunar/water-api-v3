@@ -1,6 +1,6 @@
 import {
+  IsArray,
   IsBoolean,
-  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
@@ -8,15 +8,9 @@ import {
   Min,
 } from 'class-validator';
 
-const PLAN_TYPES = ['TRIAL', 'GROWTH', 'ENTERPRISE'] as const;
-
 export class CreateSubscriptionPlanDto {
   @IsString()
-  @IsIn(PLAN_TYPES)
-  planType!: string;
-
-  @IsString()
-  displayName!: string;
+  name!: string;
 
   @IsNumber()
   @Min(0)
@@ -28,6 +22,28 @@ export class CreateSubscriptionPlanDto {
 
   @IsInt()
   customerLimit!: number;
+
+  @IsArray()
+  @IsString({ each: true })
+  features!: string[];
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  yearlyMonthlyEquivalent?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isTrial?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isPopular?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  yearlySavingsPercent?: number;
 
   @IsOptional()
   @IsBoolean()

@@ -1,15 +1,11 @@
-import { IsBoolean, IsIn, IsOptional, IsString } from 'class-validator';
-
-const PLAN_TYPES = ['TRIAL', 'GROWTH', 'ENTERPRISE'] as const;
+import { IsBoolean, IsOptional, IsString } from 'class-validator';
 
 export class UpdateSellerSubscriptionDto {
   @IsString()
-  @IsIn(PLAN_TYPES)
-  planType!: string;
+  planName!: string;
 
   @IsOptional()
   @IsString()
-  @IsIn(['MONTHLY', 'YEARLY'])
   billingCycle?: string;
 
   @IsOptional()

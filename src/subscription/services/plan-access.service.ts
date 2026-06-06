@@ -38,7 +38,7 @@ export class PlanAccessService {
 
     if (activeCount + requestedNewCount > plan.customerLimit) {
       throw planCustomerLimitReached(
-        plan.planType,
+        plan.name,
         plan.customerLimit,
         activeCount,
       );
@@ -65,7 +65,7 @@ export class PlanAccessService {
     if (!field) return;
 
     if (!plan[field]) {
-      throw planFeatureDisabled(featureCode, plan.planType);
+      throw planFeatureDisabled(featureCode, plan.name);
     }
   }
 }

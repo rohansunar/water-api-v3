@@ -20,13 +20,22 @@ CREATE TYPE "UserRole" AS ENUM ('SELLER', 'RIDER');
 CREATE TYPE "PaymentMethod" AS ENUM ('CASH', 'UPI', 'BANK_TRANSFER', 'CARD', 'CHEQUE', 'OTHER');
 
 -- CreateEnum
-CREATE TYPE "PlatformFeeLedgerKind" AS ENUM ('DELIVERY_CHARGE', 'DELIVERY_ADJUSTMENT', 'DELIVERY_REVERSAL', 'SALE_CHARGE', 'SALE_ADJUSTMENT', 'SALE_REVERSAL', 'WHATSAPP_MONTHLY_CHARGE', 'PAYMENT');
-
--- CreateEnum
-CREATE TYPE "PlatformFeePaymentMethod" AS ENUM ('CASH', 'UPI', 'BANK', 'OTHER');
-
--- CreateEnum
 CREATE TYPE "PaymentType" AS ENUM ('CASH', 'BILL');
+
+-- CreateEnum
+CREATE TYPE "SubscriptionBillingCycle" AS ENUM ('MONTHLY', 'YEARLY');
+
+-- CreateEnum
+CREATE TYPE "SubscriptionStatus" AS ENUM ('TRIALING', 'ACTIVE', 'PAST_DUE', 'EXPIRED', 'CANCELLED');
+
+-- CreateEnum
+CREATE TYPE "WalletTransactionType" AS ENUM ('TOP_UP', 'SUBSCRIPTION_DEDUCTION', 'WHATSAPP_DEDUCTION', 'ADMIN_ADJUSTMENT', 'REFUND');
+
+-- CreateEnum
+CREATE TYPE "WhatsAppMessageStatus" AS ENUM ('PENDING', 'SENT', 'CHARGED', 'SENT_BUT_UNPAID', 'FAILED', 'DELIVERED', 'DELIVERED_BUT_FAILED');
+
+-- CreateEnum
+CREATE TYPE "WhatsAppMessageKind" AS ENUM ('DELIVERY', 'SALE', 'INVOICE', 'OTP', 'NOTIFICATION', 'OTHER');
 
 -- CreateTable
 CREATE TABLE "Admin" (
@@ -64,7 +73,6 @@ CREATE TABLE "BatchJob" (
     "deliveryDate" DATE NOT NULL,
     "type" "BatchJobType" NOT NULL DEFAULT 'FINISH_DAY',
     "status" "BatchJobStatus" NOT NULL DEFAULT 'QUEUED',
-    "deliveryFeePct" DECIMAL(5,2) NOT NULL DEFAULT 0.00,
     "deliveryDayAndAreaId" TEXT,
     "riderId" TEXT,
     "actorRole" "AuditActorRole" NOT NULL,
@@ -132,8 +140,8 @@ CREATE TABLE "Delivery" (
     "emptyReturned" INTEGER NOT NULL DEFAULT 0,
     "isSkipped" BOOLEAN NOT NULL DEFAULT false,
     "unitPrice" DECIMAL(10,2) NOT NULL,
-    "platformFeePct" DECIMAL(5,2) NOT NULL DEFAULT 0.00,
-    "platformFeeAmount" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    "whatsappSentAt" TIMESTAMP(3),
+    "whatsappMessageId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "Delivery_pkey" PRIMARY KEY ("id")
@@ -158,19 +166,24 @@ CREATE TABLE "Invoice" (
     "sellerId" TEXT NOT NULL,
     "customerId" TEXT NOT NULL,
     "month" TEXT NOT NULL,
+    "invoiceNumber" TEXT,
+    "invoicePdfPath" TEXT,
     "periodFrom" DATE NOT NULL,
     "periodTo" DATE NOT NULL,
     "jarsDeliveryQuantity" INTEGER NOT NULL DEFAULT 0,
+    "jarsDeliveryRate" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     "jarsDeliveryTotal" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     "jarsOnHoldQuantity" INTEGER NOT NULL DEFAULT 0,
+    "jarsOnHoldRate" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     "jarsOnHoldTotal" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-    "jarsReturned" INTEGER NOT NULL DEFAULT 0,
-    "productsTotal" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    "productsSoldQty" INTEGER NOT NULL DEFAULT 0,
+    "productsSoldTotal" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     "previousBalance" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     "adjustments" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     "adjustmentNote" TEXT,
     "totalAmount" DECIMAL(10,2) NOT NULL,
     "whatsappSentAt" TIMESTAMP(3),
+    "whatsappMessageId" TEXT,
     "paidAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -186,6 +199,7 @@ CREATE TABLE "OtpCode" (
     "expiresAt" TIMESTAMP(3) NOT NULL,
     "attempts" INTEGER NOT NULL DEFAULT 0,
     "consumedAt" TIMESTAMP(3),
+    "lockedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "OtpCode_pkey" PRIMARY KEY ("id")
@@ -204,53 +218,6 @@ CREATE TABLE "Payment" (
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "Payment_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "PlatformFee" (
-    "id" TEXT NOT NULL,
-    "deliveryFeePct" DECIMAL(5,2) NOT NULL DEFAULT 0.00,
-    "saleFeePct" DECIMAL(5,2) NOT NULL DEFAULT 0.00,
-    "whatsappMonthlyFee" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-    "isActive" BOOLEAN NOT NULL DEFAULT true,
-    "effectiveFrom" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "PlatformFee_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "PlatformFeeLedgerEntry" (
-    "id" TEXT NOT NULL,
-    "sellerId" TEXT NOT NULL,
-    "kind" "PlatformFeeLedgerKind" NOT NULL,
-    "amount" DECIMAL(14,2) NOT NULL,
-    "balanceBefore" DECIMAL(14,2),
-    "balanceAfter" DECIMAL(14,2),
-    "deliveryId" TEXT,
-    "saleId" TEXT,
-    "platformFeePaymentId" TEXT,
-    "batchJobId" TEXT,
-    "periodMonth" TEXT,
-    "dedupeKey" TEXT,
-    "note" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "PlatformFeeLedgerEntry_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "PlatformFeePayment" (
-    "id" TEXT NOT NULL,
-    "sellerId" TEXT NOT NULL,
-    "amount" DECIMAL(10,2) NOT NULL,
-    "method" "PlatformFeePaymentMethod" NOT NULL DEFAULT 'UPI',
-    "paymentDate" DATE NOT NULL,
-    "reference" TEXT,
-    "note" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "PlatformFeePayment_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -293,8 +260,8 @@ CREATE TABLE "Sale" (
     "unitPrice" DECIMAL(10,2) NOT NULL,
     "totalAmount" DECIMAL(10,2) NOT NULL,
     "paymentType" "PaymentType" NOT NULL,
-    "platformFeePct" DECIMAL(5,2) NOT NULL DEFAULT 0.00,
-    "platformFeeAmount" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    "whatsappSentAt" TIMESTAMP(3),
+    "whatsappMessageId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "Sale_pkey" PRIMARY KEY ("id")
@@ -314,13 +281,29 @@ CREATE TABLE "Seller" (
     "state" TEXT,
     "pincode" TEXT,
     "country" TEXT,
-    "planType" TEXT NOT NULL DEFAULT 'TRIAL',
-    "expiryDate" TIMESTAMP(3),
     "isActive" BOOLEAN NOT NULL DEFAULT true,
     "lastLogin" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "Seller_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "SellerSubscription" (
+    "id" TEXT NOT NULL,
+    "sellerId" TEXT NOT NULL,
+    "subscriptionPlanId" TEXT NOT NULL,
+    "billingCycle" "SubscriptionBillingCycle" NOT NULL DEFAULT 'MONTHLY',
+    "status" "SubscriptionStatus" NOT NULL DEFAULT 'TRIALING',
+    "currentPeriodStart" TIMESTAMP(3) NOT NULL,
+    "currentPeriodEnd" TIMESTAMP(3) NOT NULL,
+    "priceAtRenewal" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    "autoRenew" BOOLEAN NOT NULL DEFAULT true,
+    "cancelledAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "SellerSubscription_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -330,6 +313,81 @@ CREATE TABLE "SellerWallet" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "SellerWallet_pkey" PRIMARY KEY ("sellerId")
+);
+
+-- CreateTable
+CREATE TABLE "SubscriptionPlan" (
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "monthlyPrice" DECIMAL(10,2) NOT NULL,
+    "yearlyPrice" DECIMAL(10,2) NOT NULL,
+    "yearlyMonthlyEquivalent" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    "customerLimit" INTEGER NOT NULL,
+    "canAccessWhatsApp" BOOLEAN NOT NULL DEFAULT false,
+    "canAccessRiderApp" BOOLEAN NOT NULL DEFAULT false,
+    "canAccessAccounts" BOOLEAN NOT NULL DEFAULT false,
+    "canAccessStock" BOOLEAN NOT NULL DEFAULT false,
+    "features" TEXT[],
+    "isPopular" BOOLEAN NOT NULL DEFAULT false,
+    "isTrial" BOOLEAN NOT NULL DEFAULT false,
+    "yearlySavingsPercent" INTEGER NOT NULL DEFAULT 0,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "SubscriptionPlan_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "WalletTransaction" (
+    "id" TEXT NOT NULL,
+    "sellerId" TEXT NOT NULL,
+    "type" "WalletTransactionType" NOT NULL,
+    "amount" DECIMAL(14,2) NOT NULL,
+    "balanceBefore" DECIMAL(14,2) NOT NULL,
+    "balanceAfter" DECIMAL(14,2) NOT NULL,
+    "sellerSubscriptionId" TEXT,
+    "whatsAppMessageLogId" TEXT,
+    "reference" TEXT,
+    "note" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "WalletTransaction_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "WhatsAppMessageLog" (
+    "id" TEXT NOT NULL,
+    "sellerId" TEXT NOT NULL,
+    "kind" "WhatsAppMessageKind" NOT NULL,
+    "status" "WhatsAppMessageStatus" NOT NULL,
+    "recipient" TEXT NOT NULL,
+    "providerMessageId" TEXT,
+    "idempotencyKey" TEXT,
+    "chargedAmount" DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    "walletBalanceBefore" DECIMAL(14,2),
+    "walletBalanceAfter" DECIMAL(14,2),
+    "walletTransactionId" TEXT,
+    "relatedDeliveryId" TEXT,
+    "relatedSaleId" TEXT,
+    "relatedInvoiceId" TEXT,
+    "errorMessage" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "sentAt" TIMESTAMP(3),
+
+    CONSTRAINT "WhatsAppMessageLog_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "WhatsAppRate" (
+    "id" TEXT NOT NULL,
+    "kind" "WhatsAppMessageKind" NOT NULL,
+    "pricePerMsg" DECIMAL(10,2) NOT NULL,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "effectiveFrom" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "WhatsAppRate_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateIndex
@@ -366,6 +424,9 @@ CREATE INDEX "CashCollection_sellerId_date_idx" ON "CashCollection"("sellerId", 
 CREATE UNIQUE INDEX "CashCollection_riderId_date_key" ON "CashCollection"("riderId", "date");
 
 -- CreateIndex
+CREATE INDEX "Customer_riderId_idx" ON "Customer"("riderId");
+
+-- CreateIndex
 CREATE INDEX "Customer_sellerId_deliveryDayAndAreaId_routeOrder_idx" ON "Customer"("sellerId", "deliveryDayAndAreaId", "routeOrder");
 
 -- CreateIndex
@@ -379,9 +440,6 @@ CREATE INDEX "Customer_sellerId_name_idx" ON "Customer"("sellerId", "name");
 
 -- CreateIndex
 CREATE INDEX "Customer_sellerId_nameLocal_idx" ON "Customer"("sellerId", "nameLocal");
-
--- CreateIndex
-CREATE INDEX "Customer_riderId_idx" ON "Customer"("riderId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "Customer_sellerId_customerCode_key" ON "Customer"("sellerId", "customerCode");
@@ -405,6 +463,9 @@ CREATE INDEX "DeliveryDayAndArea_sellerId_isActive_idx" ON "DeliveryDayAndArea"(
 CREATE UNIQUE INDEX "DeliveryDayAndArea_sellerId_name_key" ON "DeliveryDayAndArea"("sellerId", "name");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "Invoice_invoiceNumber_key" ON "Invoice"("invoiceNumber");
+
+-- CreateIndex
 CREATE INDEX "Invoice_sellerId_month_idx" ON "Invoice"("sellerId", "month");
 
 -- CreateIndex
@@ -418,27 +479,6 @@ CREATE INDEX "Payment_sellerId_createdAt_idx" ON "Payment"("sellerId", "createdA
 
 -- CreateIndex
 CREATE INDEX "Payment_customerId_createdAt_idx" ON "Payment"("customerId", "createdAt");
-
--- CreateIndex
-CREATE INDEX "PlatformFee_isActive_effectiveFrom_idx" ON "PlatformFee"("isActive", "effectiveFrom");
-
--- CreateIndex
-CREATE UNIQUE INDEX "PlatformFeeLedgerEntry_dedupeKey_key" ON "PlatformFeeLedgerEntry"("dedupeKey");
-
--- CreateIndex
-CREATE INDEX "PlatformFeeLedgerEntry_sellerId_createdAt_idx" ON "PlatformFeeLedgerEntry"("sellerId", "createdAt");
-
--- CreateIndex
-CREATE INDEX "PlatformFeeLedgerEntry_sellerId_kind_createdAt_idx" ON "PlatformFeeLedgerEntry"("sellerId", "kind", "createdAt");
-
--- CreateIndex
-CREATE INDEX "PlatformFeeLedgerEntry_deliveryId_idx" ON "PlatformFeeLedgerEntry"("deliveryId");
-
--- CreateIndex
-CREATE INDEX "PlatformFeeLedgerEntry_batchJobId_idx" ON "PlatformFeeLedgerEntry"("batchJobId");
-
--- CreateIndex
-CREATE INDEX "PlatformFeePayment_sellerId_paymentDate_idx" ON "PlatformFeePayment"("sellerId", "paymentDate");
 
 -- CreateIndex
 CREATE INDEX "Product_sellerId_isActive_idx" ON "Product"("sellerId", "isActive");
@@ -460,6 +500,42 @@ CREATE UNIQUE INDEX "Seller_phone_key" ON "Seller"("phone");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "Seller_email_key" ON "Seller"("email");
+
+-- CreateIndex
+CREATE INDEX "SellerSubscription_sellerId_status_idx" ON "SellerSubscription"("sellerId", "status");
+
+-- CreateIndex
+CREATE INDEX "SellerSubscription_currentPeriodEnd_status_idx" ON "SellerSubscription"("currentPeriodEnd", "status");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "SubscriptionPlan_name_key" ON "SubscriptionPlan"("name");
+
+-- CreateIndex
+CREATE INDEX "SubscriptionPlan_isActive_idx" ON "SubscriptionPlan"("isActive");
+
+-- CreateIndex
+CREATE INDEX "WalletTransaction_sellerId_createdAt_idx" ON "WalletTransaction"("sellerId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "WalletTransaction_sellerId_type_createdAt_idx" ON "WalletTransaction"("sellerId", "type", "createdAt");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "WhatsAppMessageLog_idempotencyKey_key" ON "WhatsAppMessageLog"("idempotencyKey");
+
+-- CreateIndex
+CREATE INDEX "WhatsAppMessageLog_sellerId_createdAt_idx" ON "WhatsAppMessageLog"("sellerId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "WhatsAppMessageLog_sellerId_kind_createdAt_idx" ON "WhatsAppMessageLog"("sellerId", "kind", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "WhatsAppMessageLog_sellerId_status_idx" ON "WhatsAppMessageLog"("sellerId", "status");
+
+-- CreateIndex
+CREATE INDEX "WhatsAppMessageLog_idempotencyKey_idx" ON "WhatsAppMessageLog"("idempotencyKey");
+
+-- CreateIndex
+CREATE INDEX "WhatsAppRate_kind_isActive_effectiveFrom_idx" ON "WhatsAppRate"("kind", "isActive", "effectiveFrom");
 
 -- AddForeignKey
 ALTER TABLE "AuditLog" ADD CONSTRAINT "AuditLog_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -516,15 +592,6 @@ ALTER TABLE "Payment" ADD CONSTRAINT "Payment_customerId_fkey" FOREIGN KEY ("cus
 ALTER TABLE "Payment" ADD CONSTRAINT "Payment_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "PlatformFeeLedgerEntry" ADD CONSTRAINT "PlatformFeeLedgerEntry_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "PlatformFeeLedgerEntry" ADD CONSTRAINT "PlatformFeeLedgerEntry_batchJobId_fkey" FOREIGN KEY ("batchJobId") REFERENCES "BatchJob"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "PlatformFeePayment" ADD CONSTRAINT "PlatformFeePayment_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE "Product" ADD CONSTRAINT "Product_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -543,4 +610,16 @@ ALTER TABLE "Sale" ADD CONSTRAINT "Sale_riderId_fkey" FOREIGN KEY ("riderId") RE
 ALTER TABLE "Sale" ADD CONSTRAINT "Sale_productId_fkey" FOREIGN KEY ("productId") REFERENCES "Product"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "SellerSubscription" ADD CONSTRAINT "SellerSubscription_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "SellerSubscription" ADD CONSTRAINT "SellerSubscription_subscriptionPlanId_fkey" FOREIGN KEY ("subscriptionPlanId") REFERENCES "SubscriptionPlan"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "SellerWallet" ADD CONSTRAINT "SellerWallet_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "WalletTransaction" ADD CONSTRAINT "WalletTransaction_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "WhatsAppMessageLog" ADD CONSTRAINT "WhatsAppMessageLog_sellerId_fkey" FOREIGN KEY ("sellerId") REFERENCES "Seller"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

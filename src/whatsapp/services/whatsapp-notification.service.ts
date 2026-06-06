@@ -613,14 +613,14 @@ export class WhatsAppNotificationService {
     if (!plan.canAccessWhatsApp) {
       return {
         hasAccess: false,
-        currentPlan: plan.planType,
-        message: `Your ${plan.planType} plan does not include WhatsApp notifications. Upgrade to GROWTH or ENTERPRISE plan.`,
+        currentPlan: plan.name,
+        message: `Your ${plan.name} plan does not include WhatsApp notifications. Upgrade to a plan that supports WhatsApp.`,
       };
     }
 
     return {
       hasAccess: true,
-      currentPlan: plan.planType,
+      currentPlan: plan.name,
     };
   }
 }

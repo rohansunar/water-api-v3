@@ -31,16 +31,53 @@ export class SubscriptionService {
       },
       plan: {
         id: subscription.plan.id,
-        planType: subscription.plan.planType,
-        displayName: subscription.plan.displayName,
+        name: subscription.plan.name,
         monthlyPrice: subscription.plan.monthlyPrice,
         yearlyPrice: subscription.plan.yearlyPrice,
+        yearlyMonthlyEquivalent: subscription.plan.yearlyMonthlyEquivalent,
         customerLimit: subscription.plan.customerLimit,
         canAccessRiderApp: subscription.plan.canAccessRiderApp,
         canAccessAccounts: subscription.plan.canAccessAccounts,
         canAccessStock: subscription.plan.canAccessStock,
+        isTrial: subscription.plan.isTrial,
       },
     };
+  }
+
+  async getAllPlans() {
+    const plans = await this.prisma.subscriptionPlan.findMany({
+      where: { isActive: true },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const distinct = new Map<string, (typeof plans)[0]>();
+    for (const plan of plans) {
+      if (!distinct.has(plan.name)) {
+        distinct.set(plan.name, plan);
+      }
+    }
+
+    return Array.from(distinct.values()).map((plan) => {
+      const monthlyPrice = Number(plan.monthlyPrice);
+      const yearlyPrice = Number(plan.yearlyPrice);
+      const yearlyMonthlyEquivalent = Number(plan.yearlyMonthlyEquivalent);
+
+      return {
+        id: plan.id,
+        name: plan.name,
+        monthlyPrice,
+        yearlyPrice,
+        yearlyMonthlyEquivalent,
+        customerLimit: plan.customerLimit,
+        canAccessRiderApp: plan.canAccessRiderApp,
+        canAccessAccounts: plan.canAccessAccounts,
+        canAccessStock: plan.canAccessStock,
+        features: plan.features,
+        yearlySavingsPercent: plan.yearlySavingsPercent,
+        isPopular: plan.isPopular,
+        isTrial: plan.isTrial,
+      };
+    });
   }
 
   async ensureTrialSubscription(sellerId: string): Promise<void> {
@@ -54,13 +91,12 @@ export class SubscriptionService {
     if (existing) return;
 
     const trialPlan = await this.prisma.subscriptionPlan.findFirst({
-      where: { planType: 'TRIAL', isActive: true },
-      orderBy: { effectiveFrom: 'desc' },
+      where: { isTrial: true, isActive: true },
     });
 
     if (!trialPlan) {
       throw new Error(
-        'No active TRIAL plan found — seed subscription plans first',
+        'No active trial plan found — seed subscription plans first',
       );
     }
 

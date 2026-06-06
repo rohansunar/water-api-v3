@@ -3,11 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import {
-  Prisma,
-  SubscriptionPlanType,
-  SubscriptionBillingCycle,
-} from '@prisma/client';
+import { Prisma, SubscriptionBillingCycle } from '@prisma/client';
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { CreateSubscriptionPlanDto } from '../dto/create-subscription-plan.dto';
 import { UpdateSellerSubscriptionDto } from '../dto/update-seller-subscription.dto';
@@ -20,14 +16,12 @@ export class AdminSubscriptionService {
   async listPlans() {
     return this.prisma.subscriptionPlan.findMany({
       where: { isActive: true },
-      orderBy: [{ planType: 'asc' }, { effectiveFrom: 'desc' }],
+      orderBy: { createdAt: 'desc' },
     });
   }
 
   async createPlan(dto: CreateSubscriptionPlanDto) {
-    const planType = dto.planType as SubscriptionPlanType;
-
-    if (planType !== 'TRIAL') {
+    if (!dto.isTrial) {
       if (!dto.monthlyPrice || dto.monthlyPrice <= 0) {
         throw new BadRequestException(
           'Paid plans must have a positive monthly price',
@@ -40,29 +34,33 @@ export class AdminSubscriptionService {
       }
     }
 
-    const plan = await this.prisma.$transaction(async (tx) => {
-      await tx.subscriptionPlan.updateMany({
-        where: { planType, isActive: true },
-        data: { isActive: false },
-      });
-
-      return tx.subscriptionPlan.create({
-        data: {
-          planType,
-          displayName: dto.displayName,
-          monthlyPrice: new Prisma.Decimal(dto.monthlyPrice),
-          yearlyPrice: new Prisma.Decimal(dto.yearlyPrice),
-          customerLimit: dto.customerLimit,
-          canAccessRiderApp: dto.canAccessRiderApp ?? false,
-          canAccessAccounts: dto.canAccessAccounts ?? false,
-          canAccessStock: dto.canAccessStock ?? false,
-          isActive: true,
-          effectiveFrom: new Date(),
-        },
-      });
+    const existing = await this.prisma.subscriptionPlan.findUnique({
+      where: { name: dto.name },
     });
+    if (existing) {
+      throw new BadRequestException(
+        `A plan named "${dto.name}" already exists`,
+      );
+    }
 
-    return plan;
+    return this.prisma.subscriptionPlan.create({
+      data: {
+        name: dto.name,
+        monthlyPrice: new Prisma.Decimal(dto.monthlyPrice),
+        yearlyPrice: new Prisma.Decimal(dto.yearlyPrice),
+        yearlyMonthlyEquivalent: new Prisma.Decimal(
+          dto.yearlyMonthlyEquivalent ?? 0,
+        ),
+        customerLimit: dto.customerLimit,
+        features: dto.features,
+        isTrial: dto.isTrial ?? false,
+        isPopular: dto.isPopular ?? false,
+        yearlySavingsPercent: dto.yearlySavingsPercent ?? 0,
+        canAccessRiderApp: dto.canAccessRiderApp ?? false,
+        canAccessAccounts: dto.canAccessAccounts ?? false,
+        canAccessStock: dto.canAccessStock ?? false,
+      },
+    });
   }
 
   async updatePlan(id: string, dto: UpdateSubscriptionPlanDto) {
@@ -70,6 +68,17 @@ export class AdminSubscriptionService {
       where: { id },
     });
     if (!existing) throw new NotFoundException('Subscription plan not found');
+
+    if (dto.name && dto.name !== existing.name) {
+      const conflict = await this.prisma.subscriptionPlan.findUnique({
+        where: { name: dto.name },
+      });
+      if (conflict) {
+        throw new BadRequestException(
+          `A plan named "${dto.name}" already exists`,
+        );
+      }
+    }
 
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.subscriptionPlan.update({
@@ -79,8 +88,7 @@ export class AdminSubscriptionService {
 
       return tx.subscriptionPlan.create({
         data: {
-          planType: existing.planType,
-          displayName: dto.displayName ?? existing.displayName,
+          name: dto.name ?? existing.name,
           monthlyPrice:
             dto.monthlyPrice !== undefined
               ? new Prisma.Decimal(dto.monthlyPrice)
@@ -89,14 +97,22 @@ export class AdminSubscriptionService {
             dto.yearlyPrice !== undefined
               ? new Prisma.Decimal(dto.yearlyPrice)
               : existing.yearlyPrice,
+          yearlyMonthlyEquivalent:
+            dto.yearlyMonthlyEquivalent !== undefined
+              ? new Prisma.Decimal(dto.yearlyMonthlyEquivalent)
+              : existing.yearlyMonthlyEquivalent,
           customerLimit: dto.customerLimit ?? existing.customerLimit,
+          features: dto.features ?? existing.features,
+          isTrial: dto.isTrial ?? existing.isTrial,
+          isPopular: dto.isPopular ?? existing.isPopular,
+          yearlySavingsPercent:
+            dto.yearlySavingsPercent ?? existing.yearlySavingsPercent,
           canAccessRiderApp:
             dto.canAccessRiderApp ?? existing.canAccessRiderApp,
           canAccessAccounts:
             dto.canAccessAccounts ?? existing.canAccessAccounts,
           canAccessStock: dto.canAccessStock ?? existing.canAccessStock,
           isActive: true,
-          effectiveFrom: new Date(),
         },
       });
     });
@@ -131,14 +147,13 @@ export class AdminSubscriptionService {
 
     const plan = await this.prisma.subscriptionPlan.findFirst({
       where: {
-        planType: dto.planType as SubscriptionPlanType,
+        name: dto.planName,
         isActive: true,
       },
-      orderBy: { effectiveFrom: 'desc' },
     });
     if (!plan)
       throw new NotFoundException(
-        `No active plan found for type ${dto.planType}`,
+        `No active plan found with name "${dto.planName}"`,
       );
 
     const billingCycle =
@@ -149,8 +164,7 @@ export class AdminSubscriptionService {
       include: { plan: true },
     });
 
-    const isUpgrade =
-      currentSub?.plan.planType === 'TRIAL' && plan.planType !== 'TRIAL';
+    const isUpgrade = currentSub?.plan.isTrial && !plan.isTrial;
 
     let currentPeriodStart: Date;
     let currentPeriodEnd: Date;
@@ -228,7 +242,7 @@ export class AdminSubscriptionService {
           sellerId,
           subscriptionPlanId: plan.id,
           billingCycle,
-          status: plan.planType === 'TRIAL' ? 'TRIALING' : 'ACTIVE',
+          status: plan.isTrial ? 'TRIALING' : 'ACTIVE',
           currentPeriodStart,
           currentPeriodEnd,
           priceAtRenewal,

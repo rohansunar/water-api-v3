@@ -1,4 +1,5 @@
 import {
+  IsArray,
   IsBoolean,
   IsInt,
   IsNumber,
@@ -10,7 +11,7 @@ import {
 export class UpdateSubscriptionPlanDto {
   @IsOptional()
   @IsString()
-  displayName?: string;
+  name?: string;
 
   @IsOptional()
   @IsNumber()
@@ -23,8 +24,31 @@ export class UpdateSubscriptionPlanDto {
   yearlyPrice?: number;
 
   @IsOptional()
+  @IsNumber()
+  @Min(0)
+  yearlyMonthlyEquivalent?: number;
+
+  @IsOptional()
   @IsInt()
   customerLimit?: number;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  features?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  isTrial?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isPopular?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  yearlySavingsPercent?: number;
 
   @IsOptional()
   @IsBoolean()
