@@ -2,8 +2,9 @@ import { ExecutionContext, createParamDecorator } from '@nestjs/common';
 import { JwtPayload } from '../auth.types';
 
 export const CurrentUser = createParamDecorator(
-  (_data: unknown, ctx: ExecutionContext): JwtPayload => {
+  (data: keyof JwtPayload | undefined, ctx: ExecutionContext): JwtPayload | string => {
     const request = ctx.switchToHttp().getRequest();
-    return request.user;
+    const user = request.user as JwtPayload;
+    return data ? user[data] : user;
   },
 );

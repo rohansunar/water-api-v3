@@ -1,10 +1,4 @@
-import {
-  Injectable,
-  NotFoundException,
-  UnauthorizedException,
-  ConflictException,
-  BadRequestException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@prisma/client';
@@ -14,6 +8,7 @@ import { JwtPayload } from '../../auth/auth.types';
 import { ensureEmptyJarProduct } from '../../product/jar-product.util';
 import { UpdateSellerProfileDto } from '../dto/update-profile.dto';
 import { SubscriptionService } from '../../subscription/services/subscription.service';
+import { WalletService } from '../../wallet/services/wallet.service';
 
 function hasEmailConstraint(
   err: Prisma.PrismaClientKnownRequestError,
@@ -49,6 +44,7 @@ export class SellerService {
     private readonly otp: OtpService,
     private readonly jwt: JwtService,
     private readonly subscriptionService: SubscriptionService,
+    private readonly walletService: WalletService,
   ) {}
 
   async requestOtp(phone: string) {
@@ -72,6 +68,7 @@ export class SellerService {
 
     await ensureEmptyJarProduct(this.prisma, seller.id);
     await this.subscriptionService.ensureTrialSubscription(seller.id);
+    await this.walletService.ensureWalletExists(seller.id);
 
     const payload: JwtPayload = { sub: seller.id, role: UserRole.SELLER };
     const token = await this.jwt.signAsync(payload);

@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { Prisma, WalletTransactionType } from '@prisma/client';
 import { PrismaService } from '../../prisma/services/prisma.service';
+import { RazorpayService } from '../../razorpay/services/razorpay.service';
+import { VerifyRazorpayPaymentDto } from '../../razorpay/dto/verify-payment.dto';
 import {
   DeductionResult,
   TransactionContext,
@@ -13,22 +15,14 @@ import {
   WalletOperationResult,
 } from '../interfaces/wallet.interface';
 
-/**
- * Wallet Service
- * Handles all seller wallet operations with atomic transactions and audit trails
- *
- * Core Principles:
- * - All balance modifications are atomic and transactional
- * - Every change creates an immutable transaction record
- * - No overdrafts allowed (pessimistic balance checking)
- * - Race-condition safe with proper locking
- * - Complete audit trail via balanceBefore/balanceAfter snapshots
- */
 @Injectable()
 export class WalletService {
   private readonly logger = new Logger(WalletService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly razorpayService: RazorpayService,
+  ) {}
 
   /**
    * Top up seller wallet with funds
@@ -400,5 +394,178 @@ export class WalletService {
       },
       update: {}, // No-op if exists
     });
+  }
+
+  async getBalanceForResponse(sellerId: string) {
+    const balance = await this.getBalance(sellerId);
+    return {
+      balance: balance.toFixed(2),
+      currency: 'INR',
+      lastUpdated: new Date().toISOString(),
+    };
+  }
+
+  async getTransactionHistoryForResponse(
+    sellerId: string,
+    query: { type?: string; startDate?: string; endDate?: string; page?: number; limit?: number },
+  ) {
+    const filters: TransactionFilters = {
+      type: query.type as WalletTransactionType | undefined,
+      startDate: query.startDate ? new Date(query.startDate) : undefined,
+      endDate: query.endDate ? new Date(query.endDate) : undefined,
+      page: query.page,
+      limit: query.limit,
+    };
+
+    const result = await this.getTransactionHistory(sellerId, filters);
+
+    return {
+      transactions: result.transactions.map((tx) => ({
+        id: tx.id,
+        type: tx.type,
+        amount: tx.amount.toFixed(2),
+        balanceBefore: tx.balanceBefore.toFixed(2),
+        balanceAfter: tx.balanceAfter.toFixed(2),
+        reference: tx.reference,
+        note: tx.note,
+        createdAt: tx.createdAt.toISOString(),
+      })),
+      pagination: result.pagination,
+    };
+  }
+
+  async verifyAndTopUp(sellerId: string, dto: VerifyRazorpayPaymentDto) {
+    const isValid = this.razorpayService.verifyPayment(dto);
+
+    if (!isValid) {
+      this.logger.warn(
+        `Invalid payment signature for seller ${sellerId}, order ${dto.razorpay_order_id}`,
+      );
+      throw new BadRequestException(
+        'Payment verification failed. Invalid signature.',
+      );
+    }
+
+    const payment = await this.razorpayService.getPayment(
+      dto.razorpay_payment_id,
+    );
+
+    if (!payment) {
+      throw new BadRequestException(
+        'Could not verify payment status. Please contact support.',
+      );
+    }
+
+    if (payment.status !== 'captured') {
+      this.logger.warn(
+        `Payment not captured: ${payment.status} for ${dto.razorpay_payment_id}`,
+      );
+      throw new BadRequestException(
+        `Payment not completed. Status: ${payment.status}`,
+      );
+    }
+
+    const amountInRupees = Number(payment.amount) / 100;
+
+    const result = await this.topUp(
+      sellerId,
+      amountInRupees,
+      `razorpay_${dto.razorpay_payment_id}`,
+      `Top-up via Razorpay (order: ${dto.razorpay_order_id})`,
+    );
+
+    return {
+      success: true,
+      newBalance: result.newBalance.toFixed(2),
+      transactionId: result.transactionId,
+    };
+  }
+
+  async adminTopUp(
+    sellerId: string,
+    amount: number,
+    reference: string,
+    note: string | undefined,
+    adminId: string,
+  ) {
+    await this.ensureWalletExists(sellerId);
+
+    const auditNote = note
+      ? `${note} (Admin: ${adminId})`
+      : `Manual top-up by admin ${adminId}`;
+
+    const result = await this.topUp(sellerId, amount, reference, auditNote);
+
+    return {
+      success: true,
+      newBalance: result.newBalance.toFixed(2),
+      transactionId: result.transactionId,
+      message: 'Wallet topped up successfully',
+    };
+  }
+
+  async adminAdjust(
+    sellerId: string,
+    amount: number,
+    reason: string,
+    reference: string,
+    adminId: string,
+  ) {
+    if (amount === 0) {
+      throw new BadRequestException('Adjustment amount cannot be zero');
+    }
+
+    await this.ensureWalletExists(sellerId);
+
+    const auditNote = `${reason} | Admin: ${adminId} | Ref: ${reference}`;
+
+    let result;
+
+    if (amount > 0) {
+      const topUpResult = await this.topUp(
+        sellerId,
+        amount,
+        reference,
+        auditNote,
+      );
+      result = {
+        newBalance: topUpResult.newBalance,
+        transactionId: topUpResult.transactionId,
+      };
+    } else {
+      const deductionResult = await this.deductIfSufficient(
+        sellerId,
+        Math.abs(amount),
+        WalletTransactionType.ADMIN_ADJUSTMENT,
+        {
+          reference,
+          note: auditNote,
+        },
+      );
+
+      if (!deductionResult.success) {
+        throw new BadRequestException(
+          `Insufficient balance for adjustment. Available: ${deductionResult.currentBalance?.toFixed(2)}, Required: ${Math.abs(amount)}`,
+        );
+      }
+
+      result = {
+        newBalance: deductionResult.balanceAfter!,
+        transactionId: deductionResult.transactionId!,
+      };
+    }
+
+    return {
+      success: true,
+      newBalance: result.newBalance.toFixed(2),
+      transactionId: result.transactionId,
+      adjustment: {
+        amount,
+        reason,
+        appliedBy: adminId,
+        appliedAt: new Date().toISOString(),
+      },
+      message: 'Wallet adjustment applied successfully',
+    };
   }
 }

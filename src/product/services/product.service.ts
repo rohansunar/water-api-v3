@@ -10,6 +10,8 @@ import { EMPTY_JAR_PRODUCT_NAME, isReservedJarName } from '../jar-product.util';
 import { ProductImageStorageService } from './product-image-storage.service';
 
 const MAX_PRODUCT_IMAGES = 5;
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const ALLOWED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png']);
 
 @Injectable()
 export class ProductService {
@@ -108,6 +110,25 @@ export class ProductService {
       select: { id: true, images: true, isJarProduct: true },
     });
     if (!product) throw new NotFoundException('Product not found');
+
+    if (!files?.length) {
+      throw new BadRequestException(
+        'At least 1 image is required (field name: "files")',
+      );
+    }
+    if (files.length > MAX_PRODUCT_IMAGES) {
+      throw new BadRequestException(
+        `Maximum ${MAX_PRODUCT_IMAGES} images are allowed`,
+      );
+    }
+    for (const file of files) {
+      if (!ALLOWED_IMAGE_MIME_TYPES.has(file.mimetype)) {
+        throw new BadRequestException('Only JPG/PNG images are allowed');
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        throw new BadRequestException('Each image must be <= 10MB');
+      }
+    }
 
     const existingImagePaths = this.asImagePaths(product.images);
     if (existingImagePaths.length + files.length > MAX_PRODUCT_IMAGES) {

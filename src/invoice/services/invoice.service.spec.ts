@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { InvoiceService } from './invoice.service';
 import { InvoiceStorageService } from './invoice-storage.service';
 import { InvoicePdfService } from './invoice-pdf.service';
+import { WhatsAppNotificationService } from '../../whatsapp/services/whatsapp-notification.service';
 import type { PrismaService } from '../../prisma/services/prisma.service';
 
 function getDueDate(month: string): Date {
@@ -40,8 +41,14 @@ describe('InvoiceService Queries', () => {
       generate: jest.fn().mockResolvedValue(Buffer.from('')),
     } as unknown as InvoicePdfService;
 
+    const whatsappNotification = {
+      sendInvoiceNotification: jest.fn(),
+      sendDeliveryNotification: jest.fn(),
+      sendSaleNotification: jest.fn(),
+    } as unknown as WhatsAppNotificationService;
+
     return {
-      sut: new InvoiceService(prisma, invoiceStorage, invoicePdf),
+      sut: new InvoiceService(prisma, invoiceStorage, invoicePdf, whatsappNotification),
       prisma,
       invoicePdf,
     };

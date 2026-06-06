@@ -68,4 +68,20 @@ export class WhatsAppController {
     const sellerId = req.user.sellerId;
     return this.notificationService.sendSaleNotification(sellerId, saleId);
   }
+
+  /**
+   * Send payment receipt WhatsApp notification manually
+   * POST /seller/whatsapp/payments/:paymentId/send
+   */
+  @Post('payments/:paymentId/send')
+  async sendPaymentReceiptNotification(
+    @Req() req: any,
+    @Param('paymentId') paymentId: string,
+  ) {
+    const sellerId = req.user.sellerId;
+    return this.notificationService.sendPaymentReceiptNotification(
+      sellerId,
+      paymentId,
+    );
+  }
 }

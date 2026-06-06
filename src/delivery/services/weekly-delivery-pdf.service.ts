@@ -21,7 +21,7 @@ export class WeeklyDeliveryPdfService {
     sellerId: string,
     dto: WeeklyDeliveryPdfDto,
     now: Date = new Date(),
-  ): Promise<Buffer> {
+  ): Promise<{ buffer: Buffer; filename: string }> {
     const week = currentWeekSundayToSaturdayUtc(now);
 
     const area = await this.prisma.deliveryDayAndArea.findFirst({
@@ -50,13 +50,17 @@ export class WeeklyDeliveryPdfService {
       },
     });
 
-    return this.buildPdf({
+    const buffer = await this.buildPdf({
       areaName: area.name,
       weekStart: week.start,
       weekEnd: week.days[6],
       days: week.days,
       customers,
     });
+
+    const filename = `weekly-deliveries-${this.formatDmy(week.start)}-to-${this.formatDmy(week.days[6])}.pdf`;
+
+    return { buffer, filename };
   }
 
   private buildPdf(input: {

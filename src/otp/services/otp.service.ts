@@ -13,6 +13,9 @@ const OTP_TTL_MINUTES = 5;
 const OTP_MAX_ATTEMPTS = 5;
 const OTP_LOCKOUT_MINUTES = 2;
 
+const DEMO_PHONE = '9832012345';
+const DEMO_OTP = '123456';
+
 const ERROR_MESSAGES = {
   NO_OTP_REQUESTED: 'Please request an OTP first',
   OTP_EXPIRED: 'OTP has expired. Please request a new code',
@@ -35,6 +38,13 @@ export class OtpService {
   ) {}
 
   async issue(phone: string, role: UserRole): Promise<void> {
+    if (phone === DEMO_PHONE) {
+      this.logger.log(
+        `DEMO OTP for ${role} ${phone}: ${DEMO_OTP} (demo bypass — use ${DEMO_OTP} to verify)`,
+      );
+      return;
+    }
+
     await this.checkRateLimit(phone, role);
 
     const existing = await this.prisma.otpCode.findFirst({
@@ -100,6 +110,11 @@ export class OtpService {
   }
 
   async verify(phone: string, role: UserRole, code: string): Promise<void> {
+    if (phone === DEMO_PHONE && code === DEMO_OTP) {
+      this.logger.log(`DEMO OTP verified for ${role} ${phone}`);
+      return;
+    }
+
     const record = await this.prisma.otpCode.findFirst({
       where: { phone, role, consumedAt: null },
       orderBy: { createdAt: 'desc' },

@@ -19,6 +19,7 @@ import { SellerModule } from '../seller/seller.module';
 import { SubscriptionModule } from '../subscription/subscription.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { WhatsAppBillingModule } from '../whatsapp-billing/whatsapp-billing.module';
+import { RazorpayModule } from '../razorpay/razorpay.module';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { WhatsAppBillingModule } from '../whatsapp-billing/whatsapp-billing.modu
     SubscriptionModule,
     WalletModule, // Phase 3: Prepaid wallet for WhatsApp billing and subscriptions
     WhatsAppBillingModule, // Phase 4: Post-send WhatsApp billing
+    RazorpayModule, // Razorpay payment gateway for wallet top-up
   ],
   controllers: [AppController],
   providers: [AppService],

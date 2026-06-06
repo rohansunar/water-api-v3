@@ -4,9 +4,10 @@ import { AdminSellerService } from './services/admin-seller.service';
 import { SellerController } from './controllers/seller.controller';
 import { SellerService } from './services/seller.service';
 import { SubscriptionModule } from '../subscription/subscription.module';
+import { WalletModule } from '../wallet/wallet.module';
 
 @Module({
-  imports: [SubscriptionModule],
+  imports: [SubscriptionModule, WalletModule],
   controllers: [SellerController, AdminSellerController],
   providers: [SellerService, AdminSellerService],
 })

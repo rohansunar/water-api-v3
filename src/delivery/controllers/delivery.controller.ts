@@ -6,7 +6,6 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -54,11 +53,6 @@ export class DeliveryController {
     return this.deliveries.record(user.sub, dto, toAuditActor(user));
   }
 
-  // ASYNC finish-day. Returns 202 Accepted with a batchJobId the client polls.
-  // WHY: per Phase 2 plan, processing 5000 customers cannot fit in one HTTP
-  //      request. The work runs in a BullMQ worker; this endpoint just enqueues.
-  // The `Idempotency-Key` header is preferred over `dto.idempotencyKey` — header
-  // is the more RESTful convention and matches Stripe-style retry semantics.
   @Post('finish-day')
   @HttpCode(HttpStatus.ACCEPTED)
   finishDay(
@@ -66,8 +60,6 @@ export class DeliveryController {
     @Body() dto: FinishDayDto,
     @Headers('idempotency-key') idempotencyKeyHeader?: string,
   ) {
-    // Feature-flag escape hatch: SYNC_FINISH_DAY=true keeps the legacy path
-    // available for one release in case the worker queue misbehaves.
     if (process.env.SYNC_FINISH_DAY === 'true') {
       return this.deliveries.finishDay(user.sub, dto, toAuditActor(user));
     }

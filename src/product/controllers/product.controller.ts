@@ -1,6 +1,5 @@
 import {
   Body,
-  BadRequestException,
   Controller,
   Delete,
   Get,
@@ -23,7 +22,6 @@ import { ProductService } from '../services/product.service';
 
 const MAX_IMAGE_COUNT = 5;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-const ALLOWED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png']);
 
 @Controller('seller/products')
 @Roles(UserRole.SELLER)
@@ -84,27 +82,7 @@ export class ProductController {
     @Param('id', ParseUUIDPipe) id: string,
     @UploadedFiles() files: Express.Multer.File[] | undefined,
   ) {
-    if (!files?.length) {
-      throw new BadRequestException(
-        'At least 1 image is required (field name: "files")',
-      );
-    }
-    if (files.length > MAX_IMAGE_COUNT) {
-      throw new BadRequestException(
-        `Maximum ${MAX_IMAGE_COUNT} images are allowed`,
-      );
-    }
-    for (const file of files) {
-      if (!ALLOWED_IMAGE_MIME_TYPES.has(file.mimetype)) {
-        throw new BadRequestException('Only JPG/PNG images are allowed');
-      }
-      // Multer enforces this, but keep a guard for safety + testability.
-      if (file.size > MAX_IMAGE_BYTES) {
-        throw new BadRequestException('Each image must be <= 10MB');
-      }
-    }
-
-    return this.products.uploadImages(user.sub, id, files);
+    return this.products.uploadImages(user.sub, id, files ?? []);
   }
 
   @Delete(':id/images')

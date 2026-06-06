@@ -14,6 +14,7 @@ export interface WhatsAppSendResult {
   chargedAmount?: string;
   error?: string;
   upgradeRequired?: boolean;
+  warning?: string;
 }
 
 /**
@@ -42,6 +43,22 @@ export class WhatsAppNotificationService {
     private readonly billingService: WhatsAppBillingService,
     private readonly planAccessService: PlanAccessService,
   ) {}
+
+  /**
+   * Check balance and return warning if low
+   * Non-blocking: only warns, never blocks sends
+   */
+  private async getBalanceWarning(sellerId: string): Promise<string | undefined> {
+    try {
+      const status = await this.billingService.checkBalanceAndWarn(sellerId);
+      if (status.warnings.length > 0) {
+        return status.warnings[0];
+      }
+    } catch {
+      // Silently ignore balance check failures
+    }
+    return undefined;
+  }
 
   /**
    * Send delivery notification via WhatsApp
@@ -90,6 +107,9 @@ export class WhatsAppNotificationService {
           error: 'Delivery not found',
         };
       }
+
+      // Check wallet balance for warning (non-blocking)
+      const warning = await this.getBalanceWarning(sellerId);
 
       // Validate customer phone number
       const phone = this.whatsappService.formatPhoneNumber(
@@ -153,6 +173,7 @@ export class WhatsAppNotificationService {
           messageId: messageLog.id,
           providerMessageId,
           chargedAmount: updatedLog.chargedAmount.toString(),
+          ...(warning && { warning }),
         };
       } catch (sendError) {
         // Send failed: Mark as failed, no charge
@@ -221,6 +242,9 @@ export class WhatsAppNotificationService {
         };
       }
 
+      // Check wallet balance for warning (non-blocking)
+      const warning = await this.getBalanceWarning(sellerId);
+
       // Validate customer phone number
       const phone = this.whatsappService.formatPhoneNumber(
         invoice.customer.phone,
@@ -288,6 +312,7 @@ export class WhatsAppNotificationService {
           messageId: messageLog.id,
           providerMessageId,
           chargedAmount: updatedLog.chargedAmount.toString(),
+          ...(warning && { warning }),
         };
       } catch (sendError) {
         // Send failed: Mark as failed, no charge
@@ -357,6 +382,9 @@ export class WhatsAppNotificationService {
         };
       }
 
+      // Check wallet balance for warning (non-blocking)
+      const warning = await this.getBalanceWarning(sellerId);
+
       // Validate customer phone number
       const phone = this.whatsappService.formatPhoneNumber(sale.customer.phone);
       if (!this.whatsappService.validatePhoneNumber(phone)) {
@@ -418,6 +446,7 @@ export class WhatsAppNotificationService {
           messageId: messageLog.id,
           providerMessageId,
           chargedAmount: updatedLog.chargedAmount.toString(),
+          ...(warning && { warning }),
         };
       } catch (sendError) {
         // Send failed: Mark as failed, no charge
@@ -436,6 +465,123 @@ export class WhatsAppNotificationService {
     } catch (error) {
       this.logger.error(
         `Failed to send sale notification: saleId=${saleId}`,
+        (error as Error).stack,
+      );
+      return {
+        success: false,
+        status: 'FAILED',
+        error: (error as Error).message,
+      };
+    }
+  }
+
+  /**
+   * Send payment receipt notification via WhatsApp
+   *
+   * @param sellerId - Seller sending the notification
+   * @param paymentId - Payment to send receipt for
+   * @returns Send result with status
+   */
+  async sendPaymentReceiptNotification(
+    sellerId: string,
+    paymentId: string,
+  ): Promise<WhatsAppSendResult> {
+    try {
+      const plan = await this.planAccessService.getPlanSnapshot(sellerId);
+      if (!plan || !plan.canAccessWhatsApp) {
+        return {
+          success: false,
+          status: 'BLOCKED',
+          error: 'WhatsApp notifications require GROWTH or ENTERPRISE plan',
+          upgradeRequired: true,
+        };
+      }
+
+      const payment = await this.prisma.payment.findFirst({
+        where: { id: paymentId, sellerId },
+        include: {
+          customer: { select: { name: true, phone: true } },
+          seller: { select: { businessName: true } },
+        },
+      });
+
+      if (!payment) {
+        return {
+          success: false,
+          status: 'FAILED',
+          error: 'Payment not found',
+        };
+      }
+
+      // Check wallet balance for warning (non-blocking)
+      const warning = await this.getBalanceWarning(sellerId);
+
+      const phone = this.whatsappService.formatPhoneNumber(
+        payment.customer.phone,
+      );
+      if (!this.whatsappService.validatePhoneNumber(phone)) {
+        return {
+          success: false,
+          status: 'FAILED',
+          error: 'Invalid customer phone number',
+        };
+      }
+
+      const message = MessageTemplates.paymentReceipt({
+        customerName: payment.customer.name,
+        amount: MessageTemplates.formatAmount(payment.amount.toString()),
+        receiptNumber: payment.id.slice(0, 8).toUpperCase(),
+        businessName: payment.seller.businessName || 'Water Delivery',
+      });
+
+      // Manual re-sends allowed: include epoch so idempotency key is unique per attempt
+      const idempotencyKey = `payment_${paymentId}_${WhatsAppMessageKind.OTHER}_${Date.now()}`;
+
+      const messageLog = await this.billingService.createMessageLog(
+        sellerId,
+        WhatsAppMessageKind.OTHER,
+        phone,
+        idempotencyKey,
+        {},
+      );
+
+      try {
+        const providerMessageId = await this.whatsappService.sendTextMessage(
+          phone,
+          message,
+          idempotencyKey,
+        );
+
+        const updatedLog = await this.billingService.markSentAndCharge(
+          messageLog.id,
+          providerMessageId,
+        );
+
+        return {
+          success: true,
+          status:
+            updatedLog.status === 'CHARGED' ? 'CHARGED' : 'SENT_BUT_UNPAID',
+          messageId: messageLog.id,
+          providerMessageId,
+          chargedAmount: updatedLog.chargedAmount.toString(),
+          ...(warning && { warning }),
+        };
+      } catch (sendError) {
+        await this.billingService.markFailed(
+          messageLog.id,
+          (sendError as Error).message,
+        );
+
+        return {
+          success: false,
+          status: 'FAILED',
+          messageId: messageLog.id,
+          error: (sendError as Error).message,
+        };
+      }
+    } catch (error) {
+      this.logger.error(
+        `Failed to send payment receipt notification: paymentId=${paymentId}`,
         (error as Error).stack,
       );
       return {

@@ -58,8 +58,8 @@ export class ProductSaleService {
     const unitPrice = new Prisma.Decimal(dto.unitPrice ?? product.price);
     const totalAmount = unitPrice.mul(dto.quantity);
 
-    return this.prisma.$transaction(async (tx) => {
-      const created = await tx.sale.create({
+    const created = await this.prisma.$transaction(async (tx) => {
+      const sale = await tx.sale.create({
         data: {
           sellerId,
           customerId: customer.id,
@@ -76,16 +76,38 @@ export class ProductSaleService {
         {
           sellerId,
           entityType: AuditEntityType.SALE,
-          entityId: created.id,
+          entityId: sale.id,
           action: AuditAction.CREATED,
           actor,
-          snapshot: saleSnapshot(created),
+          snapshot: saleSnapshot(sale),
         },
         tx,
       );
 
-      return created;
+      return sale;
     });
+
+    // Send WhatsApp notification if requested (non-blocking)
+    let whatsappResult: WhatsAppSendResult | undefined;
+    if (dto.sendWhatsApp) {
+      try {
+        whatsappResult = await this.whatsappNotification.sendSaleNotification(
+          sellerId,
+          created.id,
+        );
+      } catch (error) {
+        whatsappResult = {
+          success: false,
+          status: 'FAILED',
+          error: (error as Error).message,
+        };
+      }
+    }
+
+    return {
+      sale: created,
+      ...(whatsappResult && { whatsapp: whatsappResult }),
+    };
   }
 
   async update(

@@ -68,6 +68,23 @@ export class WhatsAppBillingService {
         });
 
         if (existing) {
+          // Allow re-send if previous attempt failed (reuse the log entry)
+          if (existing.status === WhatsAppMessageStatus.FAILED) {
+            this.logger.log(
+              `Re-sending previously failed message: idempotencyKey=${idempotencyKey}`,
+            );
+            await this.prisma.whatsAppMessageLog.update({
+              where: { id: existing.id },
+              data: {
+                status: WhatsAppMessageStatus.PENDING,
+                errorMessage: null,
+                providerMessageId: null,
+                sentAt: null,
+              },
+            });
+            return existing;
+          }
+
           this.logger.warn(
             `Duplicate send attempt blocked: idempotencyKey=${idempotencyKey}`,
           );

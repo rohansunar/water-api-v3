@@ -34,7 +34,7 @@ describe('WeeklyDeliveryPdfService', () => {
     } as unknown as PrismaService;
 
     const sut = new WeeklyDeliveryPdfService(prisma);
-    const buf = await sut.generate(
+    const { buffer: buf } = await sut.generate(
       'seller-1',
       { deliveryDayAndAreaId: 'a1' },
       new Date('2026-05-25T12:00:00.000Z'),

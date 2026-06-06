@@ -1,6 +1,7 @@
 import { PaymentMethod } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsEnum,
   IsNumber,
   IsOptional,
@@ -44,4 +45,8 @@ export class CreatePaymentDto {
   @IsString()
   @MaxLength(255)
   note?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  sendWhatsApp?: boolean;
 }

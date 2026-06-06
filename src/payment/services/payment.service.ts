@@ -5,6 +5,10 @@ import {
 } from '@nestjs/common';
 import { PaymentMethod, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/services/prisma.service';
+import {
+  WhatsAppNotificationService,
+  WhatsAppSendResult,
+} from '../../whatsapp/services/whatsapp-notification.service';
 import { CreatePaymentDto } from '../dto/create-payment.dto';
 import { ListPaymentQueryDto } from '../dto/list-payment.dto';
 
@@ -20,7 +24,10 @@ const METHODS_REQUIRING_TXN_ID: ReadonlySet<PaymentMethod> = new Set([
 
 @Injectable()
 export class PaymentService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly whatsappNotification: WhatsAppNotificationService,
+  ) {}
 
   // Lists payments. There is no `paymentDate` column anymore, so the
   // `from`/`to` window and ordering are based on `createdAt` (the moment
@@ -82,7 +89,7 @@ export class PaymentService {
 
     const amount = new Prisma.Decimal(dto.amount);
 
-    return this.prisma.$transaction(async (tx) => {
+    const firstPayment = await this.prisma.$transaction(async (tx) => {
       // 1. Fetch all unpaid invoices for this customer, sorted chronologically (month ascending)
       const unpaidInvoices = await tx.invoice.findMany({
         where: { sellerId, customerId: customer.id, paidAt: null },
@@ -107,7 +114,7 @@ export class PaymentService {
 
         const allocation = Prisma.Decimal.min(remainingAmount, outstanding);
 
-        const payment = await tx.payment.create({
+        const pmt = await tx.payment.create({
           data: {
             sellerId,
             customerId: customer.id,
@@ -118,7 +125,7 @@ export class PaymentService {
             note: dto.note,
           },
         });
-        createdPayments.push(payment);
+        createdPayments.push(pmt);
 
         remainingAmount = remainingAmount.minus(allocation);
 
@@ -139,7 +146,7 @@ export class PaymentService {
         });
 
         if (latestInvoice) {
-          const payment = await tx.payment.create({
+          const pmt = await tx.payment.create({
             data: {
               sellerId,
               customerId: customer.id,
@@ -150,9 +157,9 @@ export class PaymentService {
               note: dto.note,
             },
           });
-          createdPayments.push(payment);
+          createdPayments.push(pmt);
         } else {
-          const payment = await tx.payment.create({
+          const pmt = await tx.payment.create({
             data: {
               sellerId,
               customerId: customer.id,
@@ -163,13 +170,13 @@ export class PaymentService {
               note: dto.note,
             },
           });
-          createdPayments.push(payment);
+          createdPayments.push(pmt);
         }
       }
 
       // Fallback: If no payments were created (should never happen), create a standalone payment
       if (createdPayments.length === 0) {
-        const payment = await tx.payment.create({
+        const pmt = await tx.payment.create({
           data: {
             sellerId,
             customerId: customer.id,
@@ -180,7 +187,7 @@ export class PaymentService {
             note: dto.note,
           },
         });
-        createdPayments.push(payment);
+        createdPayments.push(pmt);
       }
 
       // 5. Decrement the customer's overall balance by the full payment amount
@@ -191,6 +198,43 @@ export class PaymentService {
 
       return createdPayments[0];
     });
+
+    // Send WhatsApp receipt if requested (non-blocking)
+    let whatsappResult: WhatsAppSendResult | undefined;
+    if (dto.sendWhatsApp) {
+      try {
+        whatsappResult =
+          await this.whatsappNotification.sendPaymentReceiptNotification(
+            sellerId,
+            firstPayment.id,
+          );
+      } catch (error) {
+        whatsappResult = {
+          success: false,
+          status: 'FAILED',
+          error: (error as Error).message,
+        };
+      }
+    }
+
+    return {
+      payment: firstPayment,
+      ...(whatsappResult && { whatsapp: whatsappResult }),
+    };
+  }
+
+  /**
+   * Send WhatsApp receipt notification for existing payment
+   * Allows manual/retry sends after payment recording
+   */
+  async sendWhatsAppNotification(
+    sellerId: string,
+    paymentId: string,
+  ): Promise<WhatsAppSendResult> {
+    return this.whatsappNotification.sendPaymentReceiptNotification(
+      sellerId,
+      paymentId,
+    );
   }
 }
 
