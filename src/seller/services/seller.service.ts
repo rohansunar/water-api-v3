@@ -1,7 +1,14 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@prisma/client';
+import { randomBytes } from 'crypto';
 import { OtpService } from '../../otp/services/otp.service';
 import { PrismaService } from '../../prisma/services/prisma.service';
 import { JwtPayload } from '../../auth/auth.types';
@@ -9,6 +16,11 @@ import { ensureEmptyJarProduct } from '../../product/jar-product.util';
 import { UpdateSellerProfileDto } from '../dto/update-profile.dto';
 import { SubscriptionService } from '../../subscription/services/subscription.service';
 import { WalletService } from '../../wallet/services/wallet.service';
+
+function generateSellerCode(): string {
+  const id = randomBytes(4).toString('hex').toUpperCase().slice(0, 6);
+  return `SLR-${id}`;
+}
 
 function hasEmailConstraint(
   err: Prisma.PrismaClientKnownRequestError,
@@ -58,10 +70,17 @@ export class SellerService {
   async verifyOtp(phone: string, code: string) {
     await this.otp.verify(phone, UserRole.SELLER, code);
 
+    const existing = await this.prisma.seller.findUnique({
+      where: { phone },
+      select: { id: true, sellerCode: true, isActive: true },
+    });
+
+    const sellerCode = existing?.sellerCode ?? generateSellerCode();
+
     const seller = await this.prisma.seller.upsert({
       where: { phone },
-      update: { lastLogin: new Date() },
-      create: { phone, lastLogin: new Date() },
+      update: { lastLogin: new Date(), sellerCode },
+      create: { phone, lastLogin: new Date(), sellerCode },
     });
 
     if (!seller.isActive) throw new UnauthorizedException('Seller is inactive');
@@ -121,6 +140,7 @@ export class SellerService {
     id: string;
     phone: string;
     email: string | null;
+    sellerCode: string | null;
     businessName: string | null;
     ownerName: string | null;
     gstNumber: string | null;
@@ -137,6 +157,7 @@ export class SellerService {
       id: seller.id,
       phone: seller.phone,
       email: seller.email,
+      sellerCode: seller.sellerCode,
       businessName: seller.businessName,
       ownerName: seller.ownerName,
       gstNumber: seller.gstNumber,

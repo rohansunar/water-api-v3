@@ -15,6 +15,7 @@ model Seller {
   country       String?
 
   isActive      Boolean      @default(true)
+  sellerCode    String?      @unique
   lastLogin     DateTime?
   createdAt     DateTime     @default(now())
 
