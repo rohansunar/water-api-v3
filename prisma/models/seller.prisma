@@ -16,6 +16,8 @@ model Seller {
 
   isActive      Boolean      @default(true)
   sellerCode    String?      @unique
+  onboardingStep        String       @default("WELCOME")
+  hasCompletedOnboarding Boolean     @default(false)
   lastLogin     DateTime?
   createdAt     DateTime     @default(now())
 

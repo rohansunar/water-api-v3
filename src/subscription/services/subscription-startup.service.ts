@@ -21,7 +21,8 @@ const DEFAULT_PLANS = [
     isTrial: true,
     isPopular: false,
     yearlySavingsPercent: 0,
-    notes:"WhatsApp delivery, sales & invoice alerts included. Notifications sent only when customer wallet has sufficient balance."
+    notes:
+      'WhatsApp delivery, sales & invoice alerts included. Notifications sent only when customer wallet has sufficient balance.',
   },
   {
     name: 'Growth',
@@ -45,7 +46,8 @@ const DEFAULT_PLANS = [
     isTrial: false,
     isPopular: true,
     yearlySavingsPercent: 17,
-    notes:"WhatsApp delivery, sales & invoice alerts included. Notifications sent only when customer wallet has sufficient balance."
+    notes:
+      'WhatsApp delivery, sales & invoice alerts included. Notifications sent only when customer wallet has sufficient balance.',
   },
   {
     name: 'Enterprise',
@@ -70,7 +72,8 @@ const DEFAULT_PLANS = [
     isTrial: false,
     isPopular: false,
     yearlySavingsPercent: 17,
-    notes:"WhatsApp delivery, sales & invoice alerts included. Notifications sent only when customer wallet has sufficient balance."
+    notes:
+      'WhatsApp delivery, sales & invoice alerts included. Notifications sent only when customer wallet has sufficient balance.',
   },
 ];
 

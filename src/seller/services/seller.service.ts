@@ -92,11 +92,17 @@ export class SellerService {
     const payload: JwtPayload = { sub: seller.id, role: UserRole.SELLER };
     const token = await this.jwt.signAsync(payload);
 
+    const profile = this.toProfile(seller);
+
     return {
       token,
-      data: this.toProfile(seller),
+      data: profile,
       role: UserRole.SELLER,
       expiresIn: this.VENDOR_JWT_EXPIRES_IN,
+      onboarding: {
+        step: seller.onboardingStep,
+        hasCompletedOnboarding: seller.hasCompletedOnboarding,
+      },
     };
   }
 
@@ -152,6 +158,8 @@ export class SellerService {
     country: string | null;
     isActive: boolean;
     lastLogin: Date | null;
+    onboardingStep: string;
+    hasCompletedOnboarding: boolean;
   }) {
     return {
       id: seller.id,
@@ -169,6 +177,8 @@ export class SellerService {
       country: seller.country,
       isActive: seller.isActive,
       lastLogin: seller.lastLogin,
+      onboardingStep: seller.onboardingStep,
+      hasCompletedOnboarding: seller.hasCompletedOnboarding,
     };
   }
 }
