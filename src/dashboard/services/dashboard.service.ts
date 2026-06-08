@@ -10,21 +10,25 @@ export class DashboardService {
   async summary(sellerId: string, q: DashboardQueryDto) {
     const range = this.resolveRange(q);
 
-    const [deliveries, sales, payments, jarHoldResult] = await Promise.all([
-      this.prisma.delivery.findMany({
-        where: { sellerId, deliveryDate: range },
-      }),
-      this.prisma.sale.findMany({
-        where: { sellerId, date: range },
-      }),
-      this.prisma.payment.findMany({
-        where: { sellerId, createdAt: range },
-      }),
-      this.prisma.customer.aggregate({
-        where: { sellerId },
-        _sum: { jarBalance: true },
-      }),
-    ]);
+    const [deliveries, sales, payments, jarHoldResult, deliveryAreaCount] =
+      await Promise.all([
+        this.prisma.delivery.findMany({
+          where: { sellerId, deliveryDate: range },
+        }),
+        this.prisma.sale.findMany({
+          where: { sellerId, date: range },
+        }),
+        this.prisma.payment.findMany({
+          where: { sellerId, createdAt: range },
+        }),
+        this.prisma.customer.aggregate({
+          where: { sellerId },
+          _sum: { jarBalance: true },
+        }),
+        this.prisma.deliveryDayAndArea.count({
+          where: { sellerId, isActive: true },
+        }),
+      ]);
 
     const totalDelivered = deliveries.reduce((s, d) => s + d.quantity, 0);
     const totalEmpty = deliveries.reduce((s, d) => s + d.emptyReturned, 0);
@@ -61,6 +65,7 @@ export class DashboardService {
       paymentsCollected: paymentsTotal.toFixed(2),
       totalIncome: jarsRevenue.plus(cashSales).toFixed(2),
       totalEmptyJarsOnHold: jarsOnHold,
+      deliveryAreaCount,
     };
   }
 

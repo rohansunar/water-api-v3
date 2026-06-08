@@ -15,6 +15,9 @@ describe('DashboardService date ranges', () => {
       customer: {
         aggregate: jest.fn().mockResolvedValue({ _sum: { jarBalance: 0 } }),
       },
+      deliveryDayAndArea: {
+        count: jest.fn().mockResolvedValue(5),
+      },
     } as any;
 
     const sut = new DashboardService(prisma);
@@ -41,6 +44,9 @@ describe('DashboardService date ranges', () => {
       where: { sellerId: 'seller-1' },
       _sum: { jarBalance: true },
     });
+    expect(prisma.deliveryDayAndArea.count).toHaveBeenCalledWith({
+      where: { sellerId: 'seller-1', isActive: true },
+    });
   });
 
   it('treats q.to as inclusive day by using lt next-day-start (UTC)', async () => {
@@ -56,6 +62,9 @@ describe('DashboardService date ranges', () => {
           lt: new Date(Date.UTC(2026, 4, 12)),
         },
       },
+    });
+    expect(prisma.deliveryDayAndArea.count).toHaveBeenCalledWith({
+      where: { sellerId: 'seller-1', isActive: true },
     });
   });
 
@@ -73,6 +82,10 @@ describe('DashboardService date ranges', () => {
           lt: new Date(Date.UTC(2026, 4, 12)),
         },
       },
+    });
+
+    expect(prisma.deliveryDayAndArea.count).toHaveBeenCalledWith({
+      where: { sellerId: 'seller-1', isActive: true },
     });
 
     jest.useRealTimers();
