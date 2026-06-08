@@ -10,13 +10,7 @@ import { RedisConnectionService } from './services/redis-connection.service';
 
 @Global()
 @Module({
-  providers: [
-    RedisConnectionService,
-    FinishDayQueueService,
-  ],
-  exports: [
-    RedisConnectionService,
-    FinishDayQueueService,
-  ],
+  providers: [RedisConnectionService, FinishDayQueueService],
+  exports: [RedisConnectionService, FinishDayQueueService],
 })
 export class QueueModule {}

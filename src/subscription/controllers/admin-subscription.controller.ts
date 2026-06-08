@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -32,6 +34,7 @@ export class AdminSubscriptionController {
   }
 
   @Patch('subscription-plans/:planId')
+  @HttpCode(HttpStatus.OK)
   updatePlan(
     @Param('planId', ParseUUIDPipe) planId: string,
     @Body() dto: UpdateSubscriptionPlanDto,

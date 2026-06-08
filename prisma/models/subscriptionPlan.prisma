@@ -16,8 +16,8 @@ model SubscriptionPlan {
   isActive               Boolean  @default(true)
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
-
-  subscriptions SellerSubscription[]
+  notes                  String?
+  subscriptions          SellerSubscription[]
 
   @@index([isActive])
 }

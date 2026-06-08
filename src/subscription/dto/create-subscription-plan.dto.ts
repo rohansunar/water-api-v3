@@ -56,4 +56,8 @@ export class CreateSubscriptionPlanDto {
   @IsOptional()
   @IsBoolean()
   canAccessStock?: boolean;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
 }

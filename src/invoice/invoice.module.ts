@@ -8,10 +8,6 @@ import { WhatsAppModule } from '../whatsapp/whatsapp.module';
 @Module({
   imports: [WhatsAppModule],
   controllers: [InvoiceController],
-  providers: [
-    InvoiceService,
-    InvoiceStorageService,
-    InvoicePdfService,
-  ],
+  providers: [InvoiceService, InvoiceStorageService, InvoicePdfService],
 })
 export class InvoiceModule {}

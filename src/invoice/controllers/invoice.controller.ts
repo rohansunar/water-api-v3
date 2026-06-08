@@ -21,9 +21,7 @@ import { WhatsAppSendResult } from '../../whatsapp/services/whatsapp-notificatio
 @Controller('seller/invoices')
 @Roles(UserRole.SELLER)
 export class InvoiceController {
-  constructor(
-    private readonly invoices: InvoiceService,
-  ) {}
+  constructor(private readonly invoices: InvoiceService) {}
 
   @Get()
   list(@CurrentUser() user: JwtPayload, @Query() q: ListInvoiceQueryDto) {

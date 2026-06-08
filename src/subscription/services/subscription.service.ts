@@ -40,6 +40,7 @@ export class SubscriptionService {
         canAccessAccounts: subscription.plan.canAccessAccounts,
         canAccessStock: subscription.plan.canAccessStock,
         isTrial: subscription.plan.isTrial,
+        notes: subscription.plan.notes,
       },
     };
   }
@@ -76,6 +77,7 @@ export class SubscriptionService {
         yearlySavingsPercent: plan.yearlySavingsPercent,
         isPopular: plan.isPopular,
         isTrial: plan.isTrial,
+        notes: plan.notes,
       };
     });
   }

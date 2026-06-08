@@ -48,7 +48,9 @@ export class WhatsAppNotificationService {
    * Check balance and return warning if low
    * Non-blocking: only warns, never blocks sends
    */
-  private async getBalanceWarning(sellerId: string): Promise<string | undefined> {
+  private async getBalanceWarning(
+    sellerId: string,
+  ): Promise<string | undefined> {
     try {
       const status = await this.billingService.checkBalanceAndWarn(sellerId);
       if (status.warnings.length > 0) {

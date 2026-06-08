@@ -407,7 +407,13 @@ export class WalletService {
 
   async getTransactionHistoryForResponse(
     sellerId: string,
-    query: { type?: string; startDate?: string; endDate?: string; page?: number; limit?: number },
+    query: {
+      type?: string;
+      startDate?: string;
+      endDate?: string;
+      page?: number;
+      limit?: number;
+    },
   ) {
     const filters: TransactionFilters = {
       type: query.type as WalletTransactionType | undefined,

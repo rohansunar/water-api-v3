@@ -16,7 +16,6 @@ describe('OtpService', () => {
     return { otpCode, seller } as unknown as PrismaService;
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-return
   const createMockWhatsAppService = (): jest.Mocked<WhatsAppService> =>
     ({
       sendTextMessage: jest.fn().mockResolvedValue('mock_msg_id'),
@@ -77,7 +76,7 @@ describe('OtpService', () => {
       const futureDate = new Date(Date.now() + 5 * 60 * 1000);
 
       // Mock hash to return a known value
-      // eslint-disable-next-line @typescript-eslint/unbound-method
+
       const hashSpy = jest
         .spyOn(OtpService.prototype as any, 'hash')
         .mockReturnValue('hash');
@@ -105,7 +104,6 @@ describe('OtpService', () => {
     it('throws RATE_LIMITED when user is locked out', async () => {
       const prisma = createMockPrisma();
       (prisma.otpCode.findFirst as jest.Mock).mockImplementation(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         ({ where }: any) => {
           if (where?.lockedAt !== undefined) {
             return Promise.resolve({
@@ -126,7 +124,6 @@ describe('OtpService', () => {
     it('creates new OTP record when no existing record', async () => {
       const prisma = createMockPrisma();
       (prisma.otpCode.findFirst as jest.Mock).mockImplementation(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         ({ where }: any) => {
           if (where?.lockedAt !== undefined) {
             return Promise.resolve(null);
@@ -145,7 +142,6 @@ describe('OtpService', () => {
     it('updates existing OTP record when one exists', async () => {
       const prisma = createMockPrisma();
       (prisma.otpCode.findFirst as jest.Mock).mockImplementation(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         ({ where }: any) => {
           if (where?.lockedAt !== undefined) {
             return Promise.resolve(null);

@@ -13,6 +13,41 @@ import { UpdateSubscriptionPlanDto } from '../dto/update-subscription-plan.dto';
 export class AdminSubscriptionService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private makeDecimal(
+    value?: number | Prisma.Decimal | null,
+  ): Prisma.Decimal | undefined {
+    if (value === undefined || value === null) return undefined;
+    if (value instanceof Prisma.Decimal) return value;
+    return new Prisma.Decimal(value);
+  }
+
+  private buildPlanDataFromDto(dto: UpdateSubscriptionPlanDto, existing?: any) {
+    return {
+      monthlyPrice:
+        dto.monthlyPrice !== undefined
+          ? this.makeDecimal(dto.monthlyPrice)
+          : existing?.monthlyPrice,
+      yearlyPrice:
+        dto.yearlyPrice !== undefined
+          ? this.makeDecimal(dto.yearlyPrice)
+          : existing?.yearlyPrice,
+      yearlyMonthlyEquivalent:
+        dto.yearlyMonthlyEquivalent !== undefined
+          ? this.makeDecimal(dto.yearlyMonthlyEquivalent)
+          : existing?.yearlyMonthlyEquivalent,
+      customerLimit: dto.customerLimit ?? existing?.customerLimit,
+      features: dto.features ?? existing?.features,
+      isTrial: dto.isTrial ?? existing?.isTrial,
+      isPopular: dto.isPopular ?? existing?.isPopular,
+      yearlySavingsPercent:
+        dto.yearlySavingsPercent ?? existing?.yearlySavingsPercent,
+      canAccessRiderApp: dto.canAccessRiderApp ?? existing?.canAccessRiderApp,
+      canAccessAccounts: dto.canAccessAccounts ?? existing?.canAccessAccounts,
+      canAccessStock: dto.canAccessStock ?? existing?.canAccessStock,
+      notes: dto.notes ?? existing?.notes,
+    };
+  }
+
   async listPlans() {
     return this.prisma.subscriptionPlan.findMany({
       where: { isActive: true },
@@ -59,6 +94,7 @@ export class AdminSubscriptionService {
         canAccessRiderApp: dto.canAccessRiderApp ?? false,
         canAccessAccounts: dto.canAccessAccounts ?? false,
         canAccessStock: dto.canAccessStock ?? false,
+        notes: dto.notes,
       },
     });
   }
@@ -67,9 +103,13 @@ export class AdminSubscriptionService {
     const existing = await this.prisma.subscriptionPlan.findUnique({
       where: { id },
     });
-    if (!existing) throw new NotFoundException('Subscription plan not found');
+    if (!existing) {
+      throw new NotFoundException('Subscription plan not found');
+    }
 
-    if (dto.name && dto.name !== existing.name) {
+    const isRenaming = dto.name !== undefined && dto.name !== existing.name;
+
+    if (isRenaming) {
       const conflict = await this.prisma.subscriptionPlan.findUnique({
         where: { name: dto.name },
       });
@@ -78,46 +118,79 @@ export class AdminSubscriptionService {
           `A plan named "${dto.name}" already exists`,
         );
       }
+
+      await this.prisma.$transaction(async (tx) => {
+        await tx.subscriptionPlan.update({
+          where: { id },
+          data: { isActive: false },
+        });
+
+        const newPlanData = this.buildPlanDataFromDto(dto, existing);
+        await tx.subscriptionPlan.create({
+          data: {
+            name: dto.name!,
+            ...newPlanData,
+            isActive: true,
+          },
+        });
+      });
+
+      return { message: 'Subscription plan updated successfully' };
     }
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      await tx.subscriptionPlan.update({
-        where: { id },
-        data: { isActive: false },
-      });
+    // Validate prices if provided
+    if (
+      dto.monthlyPrice !== undefined &&
+      !existing.isTrial &&
+      dto.monthlyPrice <= 0
+    ) {
+      throw new BadRequestException(
+        'Paid plans must have a positive monthly price',
+      );
+    }
+    if (
+      dto.yearlyPrice !== undefined &&
+      !existing.isTrial &&
+      dto.yearlyPrice <= 0
+    ) {
+      throw new BadRequestException(
+        'Paid plans must have a positive yearly price',
+      );
+    }
 
-      return tx.subscriptionPlan.create({
-        data: {
-          name: dto.name ?? existing.name,
-          monthlyPrice:
-            dto.monthlyPrice !== undefined
-              ? new Prisma.Decimal(dto.monthlyPrice)
-              : existing.monthlyPrice,
-          yearlyPrice:
-            dto.yearlyPrice !== undefined
-              ? new Prisma.Decimal(dto.yearlyPrice)
-              : existing.yearlyPrice,
-          yearlyMonthlyEquivalent:
-            dto.yearlyMonthlyEquivalent !== undefined
-              ? new Prisma.Decimal(dto.yearlyMonthlyEquivalent)
-              : existing.yearlyMonthlyEquivalent,
-          customerLimit: dto.customerLimit ?? existing.customerLimit,
-          features: dto.features ?? existing.features,
-          isTrial: dto.isTrial ?? existing.isTrial,
-          isPopular: dto.isPopular ?? existing.isPopular,
-          yearlySavingsPercent:
-            dto.yearlySavingsPercent ?? existing.yearlySavingsPercent,
-          canAccessRiderApp:
-            dto.canAccessRiderApp ?? existing.canAccessRiderApp,
-          canAccessAccounts:
-            dto.canAccessAccounts ?? existing.canAccessAccounts,
-          canAccessStock: dto.canAccessStock ?? existing.canAccessStock,
-          isActive: true,
-        },
-      });
+    const partial = this.buildPlanDataFromDto(dto, existing);
+    const updateData: Prisma.SubscriptionPlanUpdateInput = {};
+
+    // Only include keys that were actually provided in dto
+    const fieldsToCopy: Array<keyof typeof partial> = [
+      'monthlyPrice',
+      'yearlyPrice',
+      'yearlyMonthlyEquivalent',
+      'customerLimit',
+      'features',
+      'isTrial',
+      'isPopular',
+      'yearlySavingsPercent',
+      'canAccessRiderApp',
+      'canAccessAccounts',
+      'canAccessStock',
+      'notes',
+    ];
+
+    for (const key of fieldsToCopy) {
+      // @ts-ignore - dynamic assignment into update object
+      if (dto[key as keyof UpdateSubscriptionPlanDto] !== undefined) {
+        // @ts-ignore
+        updateData[key] = partial[key];
+      }
+    }
+
+    await this.prisma.subscriptionPlan.update({
+      where: { id },
+      data: updateData,
     });
 
-    return updated;
+    return { message: 'Subscription plan updated successfully' };
   }
 
   async getSellerSubscription(sellerId: string) {

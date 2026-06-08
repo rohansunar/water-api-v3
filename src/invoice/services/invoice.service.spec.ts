@@ -48,7 +48,12 @@ describe('InvoiceService Queries', () => {
     } as unknown as WhatsAppNotificationService;
 
     return {
-      sut: new InvoiceService(prisma, invoiceStorage, invoicePdf, whatsappNotification),
+      sut: new InvoiceService(
+        prisma,
+        invoiceStorage,
+        invoicePdf,
+        whatsappNotification,
+      ),
       prisma,
       invoicePdf,
     };

@@ -61,4 +61,8 @@ export class UpdateSubscriptionPlanDto {
   @IsOptional()
   @IsBoolean()
   canAccessStock?: boolean;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
 }

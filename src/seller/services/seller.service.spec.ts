@@ -34,8 +34,11 @@ const makeSut = (
   } = {},
 ) => {
   const seller = seed.seller ?? null;
-  const upsertResult =
-    seed.upsertResult ?? { ...seller, ...seller, isActive: true };
+  const upsertResult = seed.upsertResult ?? {
+    ...seller,
+    ...seller,
+    isActive: true,
+  };
 
   const prisma = {
     seller: {
@@ -115,16 +118,21 @@ describe('SellerService', () => {
 
   describe('verifyOtp', () => {
     const basePrisma = (existingSeller: Record<string, unknown> | null) => {
-      const upsertImpl = jest.fn(async (args: { create?: Record<string, unknown>; update?: Record<string, unknown> }) => {
-        const base = { id: 'seller-id', phone: '9999999999', isActive: true };
-        if (existingSeller && args.update) {
-          return { ...base, ...existingSeller, ...args.update };
-        }
-        if (args.create) {
-          return { ...base, ...args.create };
-        }
-        return { ...base, ...existingSeller };
-      });
+      const upsertImpl = jest.fn(
+        async (args: {
+          create?: Record<string, unknown>;
+          update?: Record<string, unknown>;
+        }) => {
+          const base = { id: 'seller-id', phone: '9999999999', isActive: true };
+          if (existingSeller && args.update) {
+            return { ...base, ...existingSeller, ...args.update };
+          }
+          if (args.create) {
+            return { ...base, ...args.create };
+          }
+          return { ...base, ...existingSeller };
+        },
+      );
 
       return {
         seller: {
@@ -238,9 +246,9 @@ describe('SellerService', () => {
         noopWallet() as any,
       );
 
-      await expect(sut.verifyOtp('6666666666', '123456')).rejects.toBeInstanceOf(
-        UnauthorizedException,
-      );
+      await expect(
+        sut.verifyOtp('6666666666', '123456'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
     });
   });
 });

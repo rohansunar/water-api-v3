@@ -127,10 +127,9 @@ async function main() {
     { name: 'Jar Handle', price: '60.00' },
     { name: 'Jar Cap (Pack of 10)', price: '90.00' },
     { name: 'Cleaning Brush', price: '120.00' },
-    { name: 'Spout Adapter', price: '45.00' },
     { name: 'Dispenser Pump', price: '350.00' },
     { name: 'Wall Mount Bracket', price: '200.00' },
-    { name: 'Leak-Proof Ring', price: '25.00' },
+    { name: 'Full Water 20 Litre', price: '30.00' },
   ] as const;
 
   const phoneBase = BigInt('9000000000');
