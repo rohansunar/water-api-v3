@@ -8,10 +8,11 @@ export class PrismaService
   implements OnModuleInit, OnModuleDestroy
 {
   constructor() {
+    // ['query','error','warn','info',] 
     super({
       adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
       log:
-        process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
+        process.env.NODE_ENV === 'development' ? ['error','warn'] : ['error'],
     });
   }
 
